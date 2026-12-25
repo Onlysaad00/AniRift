@@ -40,6 +40,6 @@
   },
   "description": "AniRift — a full-stack anime discovery, streaming and community application.",
   "engines": {
-    "node": ">=20.19.0"
+    "node": "22.x"
   }
 }
