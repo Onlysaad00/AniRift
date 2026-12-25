@@ -30,6 +30,7 @@ import {
 import Comments, { ReportModal } from '../components/Comments';
 const categories = [
   'All',
+  'Updates',
   'General',
   'Discussion',
   'Question',
@@ -43,7 +44,9 @@ const categories = [
 ];
 function CreatePost({ onClose, onCreated }) {
   const [busy, setBusy] = useState(false),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [category, setCategory] = useState('General'),
+    [options, setOptions] = useState(['', '']);
   return (
     <Modal title="Start a conversation." onClose={onClose} wide>
       <p className="muted">A theory, a recommendation, a question. There’s room for it here.</p>
@@ -53,6 +56,7 @@ function CreatePost({ onClose, onCreated }) {
           e.preventDefault();
           setBusy(true);
           const data = Object.fromEntries(new FormData(e.currentTarget));
+          if (category === 'Poll') data.pollOptions = options.map((x) => x.trim()).filter(Boolean);
           try {
             const p = await send('/api/community/posts', data);
             onCreated(p.id);
@@ -65,7 +69,7 @@ function CreatePost({ onClose, onCreated }) {
       >
         <label>
           Category
-          <select name="category">
+          <select name="category" value={category} onChange={(e) => setCategory(e.target.value)}>
             {categories
               .filter((x) => x !== 'All')
               .map((c) => (
@@ -73,6 +77,32 @@ function CreatePost({ onClose, onCreated }) {
               ))}
           </select>
         </label>
+        {category === 'Poll' && (
+          <div className="poll-editor">
+            {options.map((option, index) => (
+              <label key={index}>
+                Poll option {index + 1}
+                <input
+                  value={option}
+                  required={index < 2}
+                  maxLength={120}
+                  onChange={(e) =>
+                    setOptions((v) => v.map((x, i) => (i === index ? e.target.value : x)))
+                  }
+                />
+              </label>
+            ))}
+            {options.length < 6 && (
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setOptions((v) => [...v, ''])}
+              >
+                <Plus size={14} /> Add option
+              </button>
+            )}
+          </div>
+        )}
         <label>
           Title
           <input
@@ -104,6 +134,49 @@ function CreatePost({ onClose, onCreated }) {
         </div>
       </form>
     </Modal>
+  );
+}
+function DiscussionPoll({ post, refresh }) {
+  const { requireLogin, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const total = post.poll.reduce((sum, option) => sum + option.votes, 0);
+  return (
+    <section className="discussion-poll" aria-label="Discussion poll">
+      <h3>Poll</h3>
+      {post.poll.map((option) => {
+        const percent = total ? Math.round((option.votes / total) * 100) : 0;
+        return (
+          <button
+            key={option.option_index}
+            className={option.selected ? 'selected' : ''}
+            disabled={busy}
+            aria-pressed={Boolean(option.selected)}
+            onClick={() =>
+              requireLogin(async () => {
+                setBusy(true);
+                try {
+                  await send('/api/community/posts/' + post.id + '/poll', {
+                    option: option.option_index,
+                  });
+                  refresh();
+                } catch (e) {
+                  toast(e.message, 'error');
+                } finally {
+                  setBusy(false);
+                }
+              })
+            }
+          >
+            <span className="poll-bar" style={{ width: percent + '%' }} />
+            <span>{option.label}</span>
+            <strong>{percent}%</strong>
+          </button>
+        );
+      })}
+      <small>
+        {total} {total === 1 ? 'vote' : 'votes'} · You can change your choice
+      </small>
+    </section>
   );
 }
 function PostCard({ post, refresh }) {
@@ -159,11 +232,13 @@ export default function Community() {
   const [category, setCategory] = useState('All'),
     [sort, setSort] = useState('newest'),
     [page, setPage] = useState(1),
+    [search, setSearch] = useState(''),
+    [query, setQuery] = useState(''),
     [creating, setCreating] = useState(false);
   const { requireLogin } = useApp();
   const navigate = useNavigate();
   const { data, loading, error, refresh } = useRemote(
-    `/api/community/posts?category=${category}&sort=${sort}&page=${page}`,
+    `/api/community/posts?${new URLSearchParams({ category, sort, page: String(page), q: query })}`,
     { cache: false },
   );
   return (
@@ -236,6 +311,32 @@ export default function Community() {
               </select>
             </label>
           </div>
+          <form
+            className="community-search input-icon"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setQuery(search.trim());
+              setPage(1);
+            }}
+          >
+            <Search size={17} />
+            <input
+              aria-label="Search discussions"
+              placeholder="Search posts…"
+              value={search}
+              maxLength={160}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                if (!e.target.value) {
+                  setQuery('');
+                  setPage(1);
+                }
+              }}
+            />
+            <button className="btn quiet" type="submit">
+              Search
+            </button>
+          </form>
           <div className="community-welcome">
             <span>
               <Pin size={16} />A QUICK HELLO
@@ -263,8 +364,12 @@ export default function Community() {
           ) : (
             <Empty
               icon={MessagesSquare}
-              title="The best conversations start with you."
-              message="This is a fresh community. Share your first anime recommendation, ask a question, or start a new discussion."
+              title={query ? 'No matching discussions.' : 'The best conversations start with you.'}
+              message={
+                query
+                  ? 'Try another search or category.'
+                  : 'Share an anime recommendation, ask a question, or start a new discussion.'
+              }
             >
               <button className="btn primary" onClick={() => requireLogin(() => setCreating(true))}>
                 <Plus size={16} />
@@ -361,6 +466,7 @@ export function Discussion() {
             <p key={i}>{line || '\u00a0'}</p>
           ))}
         </div>
+        {!!p.poll?.length && <DiscussionPoll post={p} refresh={refresh} />}
         <div className="discussion-actions">
           <button
             className={`btn secondary ${p.voted ? 'selected' : ''}`}

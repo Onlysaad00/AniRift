@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   CalendarDays,
@@ -15,9 +15,14 @@ const localDate = (d) =>
   `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export function SchedulePanel({ compact = false }) {
   const [date, setDate] = useState(() => localDate(new Date())),
+    [now, setNow] = useState(() => new Date()),
     [offset, setOffset] = useState(0),
     [expanded, setExpanded] = useState(!compact);
   const tz = -new Date().getTimezoneOffset() / 60;
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const { data, loading, error, refresh } = useRemote(`/api/schedule?date=${date}&tz=${tz}`);
   const days = useMemo(
     () =>
@@ -53,7 +58,7 @@ export function SchedulePanel({ compact = false }) {
         )}
       </SectionHeading>
       <div className="schedule-subheading">
-        <span>Never miss your next episode.</span>
+        <span>Now: {now.toLocaleString()}</span>
         <span>
           <Globe2 size={12} /> GMT{tz >= 0 ? '+' : ''}
           {tz} · Your local time

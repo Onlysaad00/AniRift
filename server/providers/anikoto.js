@@ -73,6 +73,12 @@ export async function home() {
   }).catch(async (e) => {
     if (seed.latest.length) return { ...seed, stale: true };
     throw e;
+  }).then((result) => {
+    // The provider sometimes returns a home page without a featured carousel.
+    // Apply the fallback after reading the cache as well as after a fresh fetch.
+    if (result.spotlight?.length) return result;
+    const spotlight = seed.spotlight.length ? seed.spotlight : (result.latest || []).slice(0, 9);
+    return { ...result, spotlight };
   });
 }
 function catalogURL(q) {

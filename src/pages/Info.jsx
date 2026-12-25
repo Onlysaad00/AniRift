@@ -744,6 +744,32 @@ export function Admin() {
         <ErrorState error={error} retry={refresh} />
       ) : (
         <>
+          <section className="admin-post-pins">
+            <h2>Homepage announcements</h2>
+            <p>The five most recently pinned discussions appear on the homepage.</p>
+            {data?.posts.map((post) => (
+              <article className="admin-submission" key={post.id}>
+                <Link to={'/community/post/' + post.id}>{post.title}</Link>
+                <button
+                  className="btn secondary small"
+                  onClick={async () => {
+                    try {
+                      await send(
+                        '/api/community/admin/posts/' + post.id + '/pin',
+                        { pinned: !post.pinned },
+                        'PUT',
+                      );
+                      refresh();
+                    } catch (e) {
+                      toast(e.message, 'error');
+                    }
+                  }}
+                >
+                  {post.pinned ? 'Unpin' : 'Pin to home'}
+                </button>
+              </article>
+            ))}
+          </section>
           {data?.submissions.length ? (
             data.submissions.map((s) => (
               <article className="admin-submission" key={s.id}>

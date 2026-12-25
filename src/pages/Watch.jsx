@@ -12,7 +12,6 @@ import {
   Check,
   Play,
   Captions,
-  Mic,
   Settings2,
   ExternalLink,
   Bookmark,
@@ -20,11 +19,25 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context';
 import { useRemote, send } from '../lib';
-import { Loading, ErrorState, Breadcrumbs, Toggle, Empty } from '../components/UI';
+import { Loading, ErrorState, Breadcrumbs, Empty } from '../components/UI';
 import { EmbedPlayer, AniWatchPlayer } from '../components/Player';
 import Episodes from '../components/Episodes';
 import { AnimeInformation, RelatedAnime } from './Anime';
 import Comments, { ReportModal } from '../components/Comments';
+function PlayerToggle({ value, onChange, label }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={value}
+      className={value ? 'enabled' : ''}
+      onClick={() => onChange(!value)}
+    >
+      <Check size={15} />
+      {label}
+    </button>
+  );
+}
 export default function Watch() {
   const { slug, ep } = useParams(),
     navigate = useNavigate();
@@ -32,6 +45,8 @@ export default function Watch() {
   const { settings, updateSettings, history, record, setListModal, requireLogin, toast } = useApp();
   const { data, loading, error, refresh } = useRemote('/api/series/' + slug);
   const [provider, setProvider] = useState('anikoto'),
+    [streamServer, setStreamServer] = useState('hd-1'),
+    [nativeServers, setNativeServers] = useState(null),
     [expanded, setExpanded] = useState(false),
     [lights, setLights] = useState(true),
     [report, setReport] = useState(null),
@@ -50,6 +65,7 @@ export default function Watch() {
   useEffect(() => {
     lastSave.current = 0;
     startSaved.current = false;
+    setStreamServer('hd-1');
   }, [episode?.id, language]);
   const progress = (position, duration) => {
     if (!data || !episode) return;
@@ -182,6 +198,11 @@ export default function Watch() {
                     anime={anime}
                     episode={episode}
                     language={language}
+                    server={streamServer}
+                    onServerChange={setStreamServer}
+                    onServers={(options) =>
+                      setNativeServers({ key: episode.id + ':' + language, options })
+                    }
                     resume={resume}
                     autoSkip={settings.autoSkip}
                     onProgress={progress}
@@ -201,80 +222,95 @@ export default function Watch() {
                     {expanded ? <Minimize size={15} /> : <Maximize size={15} />}
                     <span>{expanded ? 'Collapse' : 'Expand'}</span>
                   </button>
-                  <button className={!lights ? 'active' : ''} onClick={() => setLights(!lights)}>
-                    <Lightbulb size={16} />
-                    <span>Light</span>
-                  </button>
-                  <i />
-                  <Toggle
+                  <PlayerToggle
                     value={settings.autoPlay}
                     onChange={(v) => updateSettings({ autoPlay: v })}
                     label="Auto play"
                   />
-                  <Toggle
+                  <PlayerToggle
                     value={settings.autoNext}
                     onChange={(v) => updateSettings({ autoNext: v })}
                     label="Auto next"
                   />
-                  <Toggle
+                  <PlayerToggle
                     value={settings.autoSkip}
                     onChange={(v) => updateSettings({ autoSkip: v })}
                     label="Auto skip"
                   />
+                  <button className={!lights ? 'active' : ''} onClick={() => setLights(!lights)}>
+                    <Lightbulb size={16} />
+                    <span>Light</span>
+                  </button>
+                  <button disabled={!prev} onClick={() => prev && go(prev.number)}>
+                    <ChevronLeft size={15} /> Prev
+                  </button>
+                  <button disabled={!next} onClick={() => next && go(next.number)}>
+                    Next <ChevronRight size={15} />
+                  </button>
                 </div>
-                <button onClick={() => setReport('report')}>
-                  <Flag size={14} />
-                  Report
-                </button>
+                <div>
+                  <button onClick={() => setReport('report')}>
+                    <Flag size={14} /> Report
+                  </button>
+                  <button onClick={() => setListModal(anime)}>
+                    <Bookmark size={15} /> Add to list
+                  </button>
+                </div>
               </div>
               <div className="server-panel">
                 <div className="watching-episode">
-                  <span>YOU’RE WATCHING</span>
-                  <strong>Episode {String(episode.number).padStart(2, '0')}</strong>
-                  <small>
-                    {episode.title.toLowerCase() === `episode ${episode.number}`
-                      ? anime.title
-                      : episode.title}
-                  </small>
+                  <p>
+                    You’re watching <strong>Episode {episode.number}.</strong>
+                  </p>
+                  <p>If a server doesn’t work, please try another.</p>
                 </div>
                 <div className="server-options">
-                  <div>
-                    <span>
-                      <Captions size={15} />
-                      AUDIO
-                    </span>
-                    {['sub', 'dub'].map((x) => (
-                      <button
-                        key={x}
-                        className={language === x ? 'active' : ''}
-                        disabled={!episode.embeds?.[x]}
-                        onClick={() => setQuery({ lang: x })}
-                      >
-                        {x === 'sub' ? <Captions size={13} /> : <Mic size={13} />}{' '}
-                        {x === 'sub' ? 'English SUB' : 'English DUB'}
-                      </button>
-                    ))}
+                  <div className="server-choice-line">
+                    <div className="audio-choice" aria-label="Audio language">
+                      <Captions size={16} />
+                      {['sub', 'dub'].map((x) =>
+                        episode.embeds?.[x] ? (
+                          <button
+                            key={x}
+                            className={language === x ? 'selected-audio' : ''}
+                            aria-pressed={language === x}
+                            onClick={() => setQuery({ lang: x })}
+                          >
+                            {x.toUpperCase()}
+                          </button>
+                        ) : null,
+                      )}
+                    </div>
+                    <div className="provider-choices" aria-label="Playback provider">
+                      {['anikoto', 'aniwatch'].map((x) => (
+                        <button
+                          key={x}
+                          className={provider === x ? 'active' : ''}
+                          aria-pressed={provider === x}
+                          onClick={() => setProvider(x)}
+                        >
+                          <Play size={14} fill="currentColor" />
+                          {x === 'anikoto' ? 'Anikoto' : 'AniWatch'}
+                        </button>
+                      ))}
+                    </div>
+                    {provider === 'aniwatch' &&
+                      nativeServers?.key === episode.id + ':' + language &&
+                      nativeServers.options.length > 0 && (
+                        <div className="stream-server-row" aria-label="Available stream servers">
+                          {nativeServers.options.map((option) => (
+                            <button
+                              key={option.name}
+                              className={streamServer === option.name ? 'active' : ''}
+                              aria-pressed={streamServer === option.name}
+                              onClick={() => setStreamServer(option.name)}
+                            >
+                              <Play size={14} fill="currentColor" /> {option.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                   </div>
-                  <div>
-                    <span>
-                      <Play size={14} />
-                      SERVER
-                    </span>
-                    {['anikoto', 'aniwatch'].map((x) => (
-                      <button
-                        key={x}
-                        className={provider === x ? 'active' : ''}
-                        onClick={() => setProvider(x)}
-                      >
-                        {provider === x && <span className="server-live-dot" />}
-                        {x === 'anikoto' ? 'Anikoto' : 'AniWatch'}
-                      </button>
-                    ))}
-                  </div>
-                  <p>
-                    If a video won’t load, try a different server. Auto skip works when the provider
-                    has timestamps.
-                  </p>
                 </div>
               </div>
             </div>
@@ -289,10 +325,6 @@ export default function Watch() {
           </div>
           <div className="watch-bottom-toolbar">
             <div>
-              <button className="btn secondary small" onClick={() => setListModal(anime)}>
-                <Bookmark size={15} />
-                Add to list
-              </button>
               <button className="btn quiet small" onClick={createRoom} disabled={creatingRoom}>
                 <Users size={16} />
                 {creatingRoom ? 'Creating room…' : 'Watch together'}
@@ -303,24 +335,6 @@ export default function Watch() {
               >
                 <FastForward size={15} />
                 Contribute skip times
-              </button>
-            </div>
-            <div>
-              <button
-                className="btn secondary small"
-                onClick={() => prev && go(prev.number)}
-                disabled={!prev}
-              >
-                <ChevronLeft size={16} />
-                Previous
-              </button>
-              <button
-                className="btn primary small"
-                onClick={() => next && go(next.number)}
-                disabled={!next}
-              >
-                Next episode
-                <ChevronRight size={16} />
               </button>
             </div>
           </div>

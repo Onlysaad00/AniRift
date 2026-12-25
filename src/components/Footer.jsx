@@ -61,6 +61,7 @@ export default function Footer() {
             <div>
               <h4>Your community</h4>
               <Link to="/community/board">Discussion board</Link>
+              <Link to="/community/live">Live chat</Link>
               <Link to="/watch2gether">Watch2Gether</Link>
               <Link to="/request-anime">Request anime</Link>
               <Link to="/watchlist">My watchlist</Link>

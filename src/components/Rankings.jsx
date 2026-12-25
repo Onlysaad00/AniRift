@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { TrendingUp, ArrowRight, MessagesSquare, Sparkles } from 'lucide-react';
+import { TrendingUp, ArrowRight, MessagesSquare, Sparkles, MessageCircle } from 'lucide-react';
 import { useApp } from '../context';
-import { useRemote } from '../lib';
-import { Image, EpisodeBadges } from './UI';
+import { useRemote, timeAgo } from '../lib';
+import { Image, EpisodeBadges, Avatar } from './UI';
 export default function Rankings({ data, short = false }) {
   const [period, setPeriod] = useState('day');
   const { title } = useApp();
@@ -59,7 +59,53 @@ export function CommunityCard() {
       <Link to="/community/board" className="btn secondary full">
         Join the conversation <ArrowRight size={16} />
       </Link>
+      <Link to="/community/live" className="text-link community-live-link">
+        <MessageCircle size={16} /> Live chat <ArrowRight size={14} />
+      </Link>
     </div>
+  );
+}
+export function CommunityActivity() {
+  const { data, loading } = useRemote('/api/community/posts?sort=newest', { cache: false });
+  return (
+    <section className="community-activity">
+      <div className="side-heading">
+        <h2>
+          <MessagesSquare size={18} /> Community
+        </h2>
+      </div>
+      <Link className="community-chat-entry" to="/community/live">
+        <MessageCircle size={19} />{' '}
+        <span>
+          <strong>Live chat</strong>
+          <small>Talk with AniRift viewers</small>
+        </span>
+        <ArrowRight size={15} />
+      </Link>
+      <h3>People are talking about</h3>
+      {loading ? (
+        <p className="muted">Loading discussions…</p>
+      ) : data?.items?.length ? (
+        <div className="community-activity-list">
+          {data.items.slice(0, 5).map((post) => (
+            <Link key={post.id} to={'/community/post/' + post.id}>
+              <Avatar user={post} size="small" />
+              <span>
+                <strong>{post.title}</strong>
+                <small>
+                  {post.username} · {timeAgo(post.created_at)}
+                </small>
+              </span>
+            </Link>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">No discussions to show yet.</p>
+      )}
+      <Link className="text-link" to="/community/board">
+        See the board <ArrowRight size={14} />
+      </Link>
+    </section>
   );
 }
 export function GenreCloud({ genres }) {

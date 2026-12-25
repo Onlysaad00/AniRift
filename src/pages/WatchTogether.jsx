@@ -56,12 +56,14 @@ function CreateRoom({ onClose, onCreated }) {
           setBusy(true);
           setError('');
           const values = new FormData(e.currentTarget);
+          const scheduled = values.get('scheduledAt');
           try {
             const r = await send('/api/rooms', {
               name: values.get('name'),
               animeId: chosen.id,
               private: values.get('private') === 'on',
               episode: 1,
+              scheduledAt: scheduled ? new Date(scheduled).getTime() : null,
             });
             onCreated(r.room.id);
           } catch (e) {
@@ -116,6 +118,10 @@ function CreateRoom({ onClose, onCreated }) {
             ))
           )}
         </div>
+        <label>
+          Schedule for later (optional)
+          <input type="datetime-local" name="scheduledAt" />
+        </label>
         <label className="checkbox-label">
           <input type="checkbox" name="private" />
           <span>
@@ -135,14 +141,17 @@ function CreateRoom({ onClose, onCreated }) {
 }
 export default function WatchTogether() {
   const [creating, setCreating] = useState(false),
-    [q, setQ] = useState('');
+    [q, setQ] = useState(''),
+    [status, setStatus] = useState('all');
   const { requireLogin } = useApp();
   const navigate = useNavigate();
   const { data, loading, error, refresh } = useRemote('/api/rooms', { cache: false });
   const { data: home } = useRemote('/api/home');
   const items =
-    data?.items.filter((r) =>
-      (r.name + ' ' + r.anime.title).toLowerCase().includes(q.toLowerCase()),
+    data?.items.filter(
+      (r) =>
+        (status === 'all' || r.status === status) &&
+        (r.name + ' ' + r.anime.title).toLowerCase().includes(q.toLowerCase()),
     ) || [];
   return (
     <main className="page-width inner-page watch-together-page">
@@ -218,6 +227,13 @@ export default function WatchTogether() {
           <RefreshCw size={18} />
         </button>
       </div>
+      <div className="room-status-tabs" aria-label="Filter watch rooms by status">
+        {['all', 'live', 'scheduled', 'waiting', 'ended'].map((s) => (
+          <button key={s} className={status === s ? 'active' : ''} onClick={() => setStatus(s)}>
+            {s.charAt(0).toUpperCase() + s.slice(1)}
+          </button>
+        ))}
+      </div>
       {loading ? (
         <Loading text="Looking for watch parties…" />
       ) : error ? (
@@ -231,7 +247,7 @@ export default function WatchTogether() {
                 <div />
                 <span className="room-live">
                   <i />
-                  {r.viewers > 0 ? 'LIVE' : 'OPEN'}
+                  {r.status.toUpperCase()}
                 </span>
                 <span className="room-viewers">
                   <Users size={13} />
@@ -253,7 +269,7 @@ export default function WatchTogether() {
                     {r.host}
                   </span>
                   <strong>
-                    Join room <ArrowRight size={15} />
+                    {r.status === 'ended' ? 'View room' : 'Open room'} <ArrowRight size={15} />
                   </strong>
                 </div>
               </div>
@@ -263,10 +279,14 @@ export default function WatchTogether() {
       ) : (
         <Empty
           icon={Users}
-          title={q ? 'No rooms match your search.' : 'The next watch party starts with you.'}
+          title={
+            q || status !== 'all'
+              ? 'No rooms match your filters.'
+              : 'The next watch party starts with you.'
+          }
           message={
-            q
-              ? 'Try another room name or anime title.'
+            q || status !== 'all'
+              ? 'Try another search or status.'
               : 'No public rooms are open right now. Invite a friend, pick an anime, and make an ordinary night a little more epic.'
           }
         >
@@ -318,11 +338,25 @@ export function WatchRoom() {
       setMessages(data.messages);
     }
   }, [data]);
+  useEffect(() => {
+    if (room?.status !== 'scheduled' || !room.scheduled_at) return;
+    let timer;
+    const check = () => {
+      const remaining = room.scheduled_at - Date.now();
+      if (remaining <= 0) refresh();
+      else timer = setTimeout(check, Math.min(2147483647, remaining + 1000));
+    };
+    timer = setTimeout(
+      check,
+      Math.min(2147483647, Math.max(0, room.scheduled_at - Date.now()) + 1000),
+    );
+    return () => clearTimeout(timer);
+  }, [room?.status, room?.scheduled_at, refresh]);
   const { data: animeData, error: animeError } = useRemote(
     room ? '/api/series/' + room.anime.id : null,
   );
   useEffect(() => {
-    if (!user || !room?.id) return;
+    if (!user || !room?.id || room.status === 'ended') return;
     let active = true,
       timer,
       lastHeartbeat = 0;
@@ -361,7 +395,7 @@ export function WatchRoom() {
       setConnected(false);
       setJoined(false);
     };
-  }, [id, user?.id, room?.id]);
+  }, [id, user?.id, room?.id, room?.status === 'ended']);
   useEffect(() => {
     chatEnd.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   }, [messages.length]);
@@ -429,6 +463,39 @@ export function WatchRoom() {
       </main>
     );
   if (!room) return null;
+  if (room.status === 'ended')
+    return (
+      <main className="page-width inner-page">
+        <Empty
+          icon={Users}
+          title="This watch party has ended."
+          message={`${room.name} · ${room.anime.title}`}
+        >
+          <Link className="btn primary" to="/watch2gether">
+            Browse watch rooms <ArrowRight size={16} />
+          </Link>
+        </Empty>
+      </main>
+    );
+  if (room.status === 'scheduled')
+    return (
+      <main className="page-width inner-page">
+        <Empty
+          icon={Users}
+          title={room.name}
+          message={`Scheduled for ${new Date(room.scheduled_at).toLocaleString()}`}
+        >
+          {isHost && (
+            <button className="btn primary" onClick={() => update({ paused: false })}>
+              Start party now
+            </button>
+          )}
+          <Link className="btn secondary" to="/watch2gether">
+            Browse rooms
+          </Link>
+        </Empty>
+      </main>
+    );
   const episode = animeData?.episodes.find((e) => e.number === room.episode);
   const Player = room.provider === 'aniwatch' ? AniWatchPlayer : EmbedPlayer;
   return (
@@ -666,7 +733,7 @@ export function WatchRoom() {
       {ending && (
         <Modal title="Call it a night?" onClose={() => setEnding(false)}>
           <p className="muted">
-            Ending the watch party disconnects everyone and removes this room and its chat.
+            Ending the watch party disconnects everyone and marks the room as ended.
           </p>
           <div className="button-row">
             <button className="btn secondary" onClick={() => setEnding(false)}>

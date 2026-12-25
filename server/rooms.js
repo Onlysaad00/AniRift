@@ -5,32 +5,27 @@ import { z } from 'zod';
 import { db } from './lib/database.js';
 import { requireAuth } from './lib/security.js';
 import { series } from './providers/anikoto.js';
+import { roomStatus } from './lib/room-status.js';
 export const rooms = asyncRouter(Router());
 
+const roomSelect = `SELECT r.*,u.username AS host,l.room_id AS lifecycle_id,l.scheduled_at,l.started_at,l.ended_at,
+  (SELECT COUNT(*) FROM room_members m WHERE m.room_id=r.id AND m.seen>?) AS viewers
+  FROM rooms r JOIN users u ON r.user_id=u.id LEFT JOIN room_lifecycle l ON l.room_id=r.id`;
+const formatRoom = (r) => (r ? { ...r, status: roomStatus(r), anime: JSON.parse(r.anime) } : null);
 const getRoom = async (id) => {
-  const r = await db
-    .prepare(
-      'SELECT r.*,u.username AS host FROM rooms r JOIN users u ON r.user_id=u.id WHERE r.id=?',
-    )
-    .get(id);
-  return r
-    ? {
-        ...r,
-        anime: JSON.parse(r.anime),
-        viewers: (
-          await db
-            .prepare('SELECT COUNT(*) n FROM room_members WHERE room_id=? AND seen>?')
-            .get(id, Date.now() - 90000)
-        ).n,
-      }
-    : null;
+  const r = await db.prepare(roomSelect + ' WHERE r.id=?').get(Date.now() - 90000, id);
+  return formatRoom(r);
 };
 
 rooms.get('/', async (req, res) => {
-  const ids = await db
-    .prepare('SELECT id FROM rooms WHERE private=0 AND updated>? ORDER BY updated DESC LIMIT 50')
-    .all(Date.now() - 86400000);
-  res.json({ items: await Promise.all(ids.map(async (x) => await getRoom(x.id))) });
+  const now = Date.now();
+  const rows = await db
+    .prepare(
+      roomSelect +
+        ' WHERE r.private=0 AND (r.updated>? OR (l.ended_at IS NULL AND l.scheduled_at>?)) ORDER BY r.updated DESC LIMIT 100',
+    )
+    .all(now - 90000, now - 86400000, now);
+  res.json({ items: rows.map(formatRoom) });
 });
 rooms.post('/', requireAuth, async (req, res, next) => {
   try {
@@ -40,16 +35,21 @@ rooms.post('/', requireAuth, async (req, res, next) => {
         animeId: z.string().min(1).max(200),
         private: z.boolean().default(false),
         episode: z.number().int().positive().default(1),
+        scheduledAt: z.number().int().positive().nullable().optional(),
       })
       .parse(req.body);
+    if (data.scheduledAt && data.scheduledAt <= Date.now())
+      return res.status(400).json({ error: 'Choose a future time for the watch party.' });
     const { anime, episodes } = await series(data.animeId);
     if (!episodes.some((e) => e.number === data.episode))
       return res.status(400).json({ error: 'Choose an available episode.' });
     if (
       (
         await db
-          .prepare('SELECT COUNT(*) AS n FROM rooms WHERE user_id=? AND updated>?')
-          .get(req.user.id, Date.now() - 86400000)
+          .prepare(
+            'SELECT COUNT(*) AS n FROM rooms r LEFT JOIN room_lifecycle l ON l.room_id=r.id WHERE r.user_id=? AND (r.updated>? OR l.scheduled_at>?) AND l.ended_at IS NULL',
+          )
+          .get(req.user.id, Date.now() - 86400000, Date.now())
       ).n >= 5
     )
       return res
@@ -69,6 +69,9 @@ rooms.post('/', requireAuth, async (req, res, next) => {
         Number(data.private),
         Date.now(),
       );
+    await db
+      .prepare('INSERT INTO room_lifecycle(room_id,scheduled_at) VALUES(?,?)')
+      .run(id, data.scheduledAt || null);
     await db
       .prepare('INSERT OR REPLACE INTO room_members VALUES(?,?,?)')
       .run(id, req.user.id, Date.now());
@@ -92,7 +95,9 @@ rooms.get('/:id', async (req, res) => {
   });
 });
 rooms.post('/:id/join', requireAuth, async (req, res) => {
-  if (!(await getRoom(req.params.id))) return res.status(404).json({ error: 'Room not found.' });
+  const room = await getRoom(req.params.id);
+  if (!room || room.status === 'ended')
+    return res.status(404).json({ error: 'Room not found or ended.' });
   await db
     .prepare('INSERT OR REPLACE INTO room_members VALUES(?,?,?)')
     .run(req.params.id, req.user.id, Date.now());
@@ -110,6 +115,7 @@ rooms.patch('/:id', requireAuth, async (req, res, next) => {
   try {
     const room = await getRoom(req.params.id);
     if (!room) return res.status(404).json({ error: 'Room not found.' });
+    if (room.status === 'ended') return res.status(400).json({ error: 'This room has ended.' });
     if (room.user_id !== req.user.id)
       return res.status(403).json({ error: 'Only the host can control the room.' });
     const data = z
@@ -121,6 +127,13 @@ rooms.patch('/:id', requireAuth, async (req, res, next) => {
         paused: z.boolean().optional(),
       })
       .parse(req.body);
+    if (data.paused === false) {
+      await db
+        .prepare(
+          'INSERT INTO room_lifecycle(room_id,started_at) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET started_at=COALESCE(room_lifecycle.started_at,excluded.started_at)',
+        )
+        .run(room.id, Date.now());
+    }
     if (data.episode !== undefined) {
       const details = await series(room.anime.id);
       if (!details.episodes.some((e) => e.number === data.episode))
@@ -148,6 +161,9 @@ rooms.patch('/:id', requireAuth, async (req, res, next) => {
 });
 rooms.post('/:id/messages', requireAuth, async (req, res, next) => {
   try {
+    const room = await getRoom(req.params.id);
+    if (!room || room.status === 'ended')
+      return res.status(404).json({ error: 'Room not found or ended.' });
     const { body } = z.object({ body: z.string().trim().min(1).max(1000) }).parse(req.body);
     if (
       !(await db
@@ -174,6 +190,11 @@ rooms.delete('/:id', requireAuth, async (req, res) => {
   if (!r || r.user_id !== req.user.id)
     return res.status(403).json({ error: 'Only the host can end this room.' });
 
-  await db.prepare('DELETE FROM rooms WHERE id=?').run(r.id);
+  await db
+    .prepare(
+      'INSERT INTO room_lifecycle(room_id,ended_at) VALUES(?,?) ON CONFLICT(room_id) DO UPDATE SET ended_at=excluded.ended_at',
+    )
+    .run(r.id, Date.now());
+  await db.prepare('UPDATE rooms SET paused=1,updated=? WHERE id=?').run(Date.now(), r.id);
   res.json({ ok: true });
 });

@@ -168,6 +168,7 @@ export default function Header() {
     location = useLocation();
   const [menu, setMenu] = useState(false),
     [genres, setGenres] = useState(false),
+    [browse, setBrowse] = useState(false),
     [account, setAccount] = useState(false),
     [notifications, setNotifications] = useState(false),
     [mobileSearch, setMobileSearch] = useState(false),
@@ -178,6 +179,7 @@ export default function Header() {
   useEffect(() => {
     setMenu(false);
     setGenres(false);
+    setBrowse(false);
     setAccount(false);
     setNotifications(false);
     setMobileSearch(false);
@@ -199,6 +201,7 @@ export default function Header() {
     const onDown = (e) => {
       if (headerRef.current && !headerRef.current.contains(e.target)) {
         setGenres(false);
+        setBrowse(false);
         setAccount(false);
         setNotifications(false);
       }
@@ -410,6 +413,37 @@ export default function Header() {
                 </div>
               )}
             </div>
+            <div className="genre-nav">
+              <button
+                className={browse ? 'active' : ''}
+                aria-expanded={browse}
+                onClick={() => {
+                  setBrowse(!browse);
+                  setGenres(false);
+                }}
+              >
+                Browse <ChevronDown size={12} />
+              </button>
+              {browse && (
+                <div className="genres-dropdown browse-dropdown">
+                  <div className="dropdown-heading">Browse anime</div>
+                  <div>
+                    {[
+                      ['Updated', '/latest-updated'],
+                      ['Added', '/latest-added'],
+                      ['Popular', '/most-viewed'],
+                      ['Upcoming', '/status/not-yet-aired'],
+                      ['Ongoing', '/status/currently-airing'],
+                      ['Completed', '/status/finished-airing'],
+                    ].map(([label, path]) => (
+                      <Link key={path} to={path}>
+                        {label}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <NavLink to="/type/movie">Movies</NavLink>
             <NavLink to="/type/tv">TV Series</NavLink>
             <NavLink to="/most-viewed">Most Popular</NavLink>
@@ -469,6 +503,7 @@ export default function Header() {
               [History, 'Continue watching', '/history'],
               [Users, 'Watch2Gether', '/watch2gether'],
               [MessagesSquare, 'Community', '/community/board'],
+              [MessagesSquare, 'Live chat', '/community/live'],
               [Settings, 'Settings', '/settings'],
             ].map(([Icon, label, to]) => (
               <NavLink key={to} to={to}>

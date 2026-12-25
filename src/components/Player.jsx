@@ -274,11 +274,15 @@ const normalize = (s) =>
   String(s || '')
     .toLowerCase()
     .replace(/[^a-z0-9]/g, '');
+const supportedStreamServers = ['hd-1', 'hd-2', 'megacloud', 'streamsb', 'streamtape'];
 export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
   {
     anime,
     episode,
     language,
+    server = 'hd-1',
+    onServerChange,
+    onServers,
     resume = 0,
     autoSkip,
     onProgress,
@@ -288,8 +292,9 @@ export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
   },
   ref,
 ) {
-  const [match, setMatch] = useState(''),
-    [server, setServer] = useState('hd-1');
+  const [match, setMatch] = useState('');
+  const serverCallbacks = useRef({});
+  serverCallbacks.current = { onServerChange, onServers };
   const {
     data: search,
     error: searchError,
@@ -311,25 +316,40 @@ export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
     loading: epLoading,
   } = useRemote(match ? '/api/providers/aniwatch/episodes?id=' + encodeURIComponent(match) : null);
   const ep = eps?.episodes?.find((e) => Number(e.number) === episode.number);
-  const { data: servers } = useRemote(
+  const { data: servers, error: serverError } = useRemote(
     ep ? '/api/providers/aniwatch/servers?id=' + encodeURIComponent(ep.episodeId) : null,
   );
-  const options = servers?.[language] || [];
+  useEffect(() => {
+    if (!servers) return;
+    const options = (servers[language] || [])
+      .map((entry) => String(entry.serverName || '').toLowerCase())
+      .filter((name) => supportedStreamServers.includes(name))
+      .filter((name, index, all) => all.indexOf(name) === index)
+      .map((name) => ({
+        name,
+        label: name.startsWith('hd-') ? name.toUpperCase() : name[0].toUpperCase() + name.slice(1),
+      }));
+    serverCallbacks.current.onServers?.(options);
+    if (options.length && !options.some((option) => option.name === server))
+      serverCallbacks.current.onServerChange?.(options[0].name);
+  }, [servers, language, server]);
   const {
     data: stream,
     error: streamError,
     loading: streamLoading,
     refresh: refreshStream,
   } = useRemote(
-    ep
+    ep &&
+      servers &&
+      (servers[language] || []).some((s) => String(s.serverName).toLowerCase() === server)
       ? `/api/providers/aniwatch/sources?id=${encodeURIComponent(ep.episodeId)}&category=${language}&server=${server}`
       : null,
   );
-  if (searchError || epError || streamError)
+  if (searchError || epError || serverError || streamError)
     return (
       <PlayerError
         title="AniWatch is currently unavailable"
-        message={(searchError || epError || streamError).message}
+        message={(searchError || epError || serverError || streamError).message}
         onRetry={() => {
           refreshSearch();
           refreshStream();
@@ -337,7 +357,7 @@ export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
         onSwitch={onSwitchProvider}
       />
     );
-  if (searching || epLoading || streamLoading)
+  if (searching || epLoading || (ep && !servers) || streamLoading)
     return (
       <div className="player-loading">
         <LoaderCircle size={35} className="spin" />
@@ -380,6 +400,19 @@ export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
         onSwitch={onSwitchProvider}
       />
     );
+  if (
+    servers &&
+    !(servers[language] || []).some((s) =>
+      supportedStreamServers.includes(String(s.serverName).toLowerCase()),
+    )
+  )
+    return (
+      <PlayerError
+        title="No supported stream server"
+        message="AniWatch has no supported stream server for this episode and audio track."
+        onSwitch={onSwitchProvider}
+      />
+    );
   if (!stream)
     return (
       <div className="player-loading">
@@ -398,19 +431,6 @@ export const AniWatchPlayer = forwardRef(function AniWatchPlayer(
         onEnded={onEnded}
         onReady={onReady}
       />
-      {options.length > 1 && (
-        <div className="native-servers">
-          {options.map((s) => (
-            <button
-              key={s.serverName}
-              className={server === s.serverName ? 'active' : ''}
-              onClick={() => setServer(s.serverName)}
-            >
-              {s.serverName}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   );
 });

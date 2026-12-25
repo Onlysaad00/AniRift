@@ -28,8 +28,46 @@ import {
   ErrorState,
   Empty,
 } from '../components/UI';
-import Rankings, { CommunityCard, GenreCloud } from '../components/Rankings';
+import Rankings, { CommunityActivity, GenreCloud } from '../components/Rankings';
 import { SchedulePanel } from './Schedule';
+import { Alphabet } from '../components/Footer';
+import { Pin } from 'lucide-react';
+function PinnedAnnouncements() {
+  const { data } = useRemote('/api/community/pinned', { cache: false });
+  const [index, setIndex] = useState(0);
+  const [hidden, setHidden] = useState(() => getLocal('hidden-pins', []));
+  const posts = (data?.items || []).filter((p) => !hidden.includes(p.id));
+  const post = posts[index % posts.length];
+  if (!post) return null;
+  return (
+    <section className="pinned-announcement">
+      <Pin size={18} />
+      <Link to={'/community/post/' + post.id}>
+        <small>PINNED · {post.category}</small>
+        <strong>{post.title}</strong>
+      </Link>
+      {posts.length > 1 && (
+        <button
+          aria-label="Next pinned post"
+          onClick={() => setIndex((i) => (i + 1) % posts.length)}
+        >
+          <ChevronRight size={18} />
+        </button>
+      )}
+      <button
+        aria-label="Dismiss pinned post"
+        onClick={() => {
+          const next = [...hidden, post.id];
+          setHidden(next);
+          setLocal('hidden-pins', next);
+          setIndex(0);
+        }}
+      >
+        <X size={16} />
+      </button>
+    </section>
+  );
+}
 export function Spotlight({ items }) {
   const [index, setIndex] = useState(0),
     [hovered, setHovered] = useState(false);
@@ -244,7 +282,10 @@ export default function Home() {
           </button>
         </div>
       )}
-      <Spotlight items={data.spotlight} />
+      <Spotlight
+        items={data.spotlight?.length ? data.spotlight : (data.latest || []).slice(0, 9)}
+      />
+      <PinnedAnnouncements />
       <ContinueWatching />
       {notice && (
         <div className="share-strip">
@@ -368,10 +409,19 @@ export default function Home() {
         </div>
         <aside className="side-column">
           <Rankings data={data.top} />
-          <CommunityCard />
+          <CommunityActivity />
           <GenreCloud />
         </aside>
       </div>
+      <section className="home-alphabet">
+        <SectionHeading title="A–Z List">
+          <Link className="text-link" to="/az-list">
+            Browse all <ArrowRight size={14} />
+          </Link>
+        </SectionHeading>
+        <p>Browse anime by title, from A to Z.</p>
+        <Alphabet />
+      </section>
     </main>
   );
 }

@@ -11634,3 +11634,300 @@ kbd {
     max-width: 170px;
   }
 }
+.watch-page .server-panel {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  min-height: 112px;
+  background: var(--surface);
+  border: 0;
+  border-radius: 5px;
+  overflow: hidden;
+}
+.watch-page .watching-episode {
+  width: clamp(190px, 32%, 304px);
+  padding: 16px 20px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  border: 0;
+  background: var(--surface-2);
+  text-align: center;
+}
+.watch-page .watching-episode p {
+  margin: 0;
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.6;
+}
+.watch-page .watching-episode strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.watch-page .server-options {
+  padding: 14px 18px;
+  gap: 10px;
+  align-items: stretch;
+  justify-content: flex-start;
+}
+.watch-page .server-choice-line,
+.watch-page .provider-choices,
+.watch-page .audio-choice,
+.watch-page .stream-server-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.watch-page .server-choice-line {
+  gap: 16px;
+}
+.watch-page .audio-choice {
+  color: var(--muted);
+  gap: 4px;
+}
+.watch-page .audio-choice button {
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+}
+.watch-page .audio-choice button.selected-audio {
+  color: var(--text);
+}
+.watch-page .provider-choices button,
+.watch-page .stream-server-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 8px 13px;
+  border: 1px solid transparent;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1.2;
+}
+.watch-page .provider-choices button.active,
+.watch-page .stream-server-row button.active {
+  background: var(--pink-dim);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.watch-page .player-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  background: var(--surface);
+  color: var(--muted);
+  padding: 10px 14px;
+}
+.watch-page .player-toolbar > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.watch-page .player-toolbar > div:last-child {
+  margin-left: auto;
+}
+.watch-page .player-toolbar button {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.watch-page .player-toolbar button.enabled,
+.watch-page .player-toolbar button.active,
+.watch-page .player-toolbar button:hover {
+  color: var(--accent);
+}
+@media (max-width: 700px) {
+  .watch-page .server-panel {
+    flex-direction: column;
+  }
+  .watch-page .watching-episode {
+    width: 100%;
+    padding: 12px;
+    border-right: 0;
+  }
+  .watch-page .server-options {
+    padding: 12px;
+  }
+}
+
+.community-search {
+  margin-bottom: 16px;
+}
+.room-status-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 20px;
+}
+.room-status-tabs button {
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 7px 13px;
+  color: var(--muted);
+  background: var(--surface);
+  cursor: pointer;
+}
+.room-status-tabs button.active {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.home-alphabet {
+  margin: 30px 0;
+  padding: 20px 0;
+  border-top: 1px solid var(--line);
+}
+.home-alphabet > p {
+  color: var(--muted);
+  margin: 0 0 14px;
+}
+.poll-editor {
+  display: grid;
+  gap: 10px;
+}
+.discussion-poll {
+  display: grid;
+  gap: 8px;
+  margin: 18px 0;
+}
+.discussion-poll h3 {
+  margin: 0;
+}
+.discussion-poll button {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 13px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface-2);
+  text-align: left;
+}
+.discussion-poll button.selected {
+  border-color: var(--accent);
+}
+.discussion-poll button > :not(.poll-bar) {
+  position: relative;
+}
+.poll-bar {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: var(--pink-dim);
+}
+.discussion-poll small {
+  color: var(--muted);
+}
+.community-live-link {
+  margin-top: 12px;
+}
+.community-live-chat {
+  max-width: 850px;
+  margin: 20px 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+.community-live-chat > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.community-live-chat > header h2 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin: 0;
+}
+.community-live-chat > header span,
+.community-live-messages small {
+  color: var(--muted);
+}
+.community-live-messages {
+  height: min(55vh, 520px);
+  overflow-y: auto;
+  padding: 16px;
+}
+.community-activity {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  margin-bottom: 20px;
+}
+.community-activity h3 {
+  font-size: 15px;
+  margin: 16px 0 8px;
+}
+.community-chat-entry,
+.community-activity-list a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 0;
+}
+.community-chat-entry {
+  padding: 12px;
+  background: var(--pink-dim);
+  border-radius: 8px;
+}
+.community-chat-entry > span,
+.community-activity-list a > span {
+  flex: 1;
+  min-width: 0;
+}
+.community-chat-entry small,
+.community-activity-list small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+.community-activity-list a {
+  border-bottom: 1px solid var(--line);
+}
+.community-activity > .text-link {
+  margin-top: 12px;
+}
+.browse-dropdown {
+  min-width: 210px;
+}
+.pinned-announcement {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+.pinned-announcement > svg {
+  color: var(--accent);
+}
+.pinned-announcement a {
+  flex: 1;
+  min-width: 0;
+}
+.pinned-announcement small,
+.pinned-announcement strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pinned-announcement small {
+  color: var(--accent);
+  margin-bottom: 4px;
+}

@@ -21,6 +21,7 @@ import Anime from './pages/Anime';
 import Watch from './pages/Watch';
 import Schedule from './pages/Schedule';
 import Community, { Discussion } from './pages/Community';
+import LiveChat from './pages/LiveChat';
 import Watchlist, { WatchHistory, Profile } from './pages/Library';
 import Settings from './pages/Settings';
 import WatchTogether, { WatchRoom } from './pages/WatchTogether';
@@ -133,6 +134,7 @@ function Layout() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/community" element={<Navigate to="/community/board" replace />} />
             <Route path="/community/board" element={<Community />} />
+            <Route path="/community/live" element={<LiveChat />} />
             <Route path="/community/post/:id" element={<Discussion />} />
             <Route path="/watch2gether" element={<WatchTogether />} />
             <Route path="/watch2gether/:id" element={<WatchRoom />} />
