@@ -1,0 +1,256 @@
+import { asyncRouter } from './lib/async-routes.js';
+import { Router } from 'express';
+import bcrypt from 'bcryptjs';
+import crypto from 'node:crypto';
+import { z } from 'zod';
+import { db } from './lib/database.js';
+import { safeUser, requireAuth, createSession, sha256, rateLimit } from './lib/security.js';
+export const accounts = asyncRouter(Router());
+const authLimiter = rateLimit(25, 15 * 60000);
+const credentials = z.object({
+  email: z.string().trim().email().max(160),
+  password: z.string().min(8, 'Use at least 8 characters.').max(128),
+});
+accounts.get('/me', (req, res) => res.json({ user: safeUser(req.user) }));
+accounts.post('/register', authLimiter, async (req, res, next) => {
+  try {
+    const data = credentials
+      .extend({
+        username: z
+          .string()
+          .trim()
+          .min(3)
+          .max(28)
+          .regex(/^[\p{L}\p{N}_ .-]+$/u, 'Use letters, numbers, spaces, or underscores.'),
+      })
+      .parse(req.body);
+    if (
+      await db
+        .prepare('SELECT id FROM users WHERE username=? OR email=?')
+        .get(data.username, data.email)
+    )
+      return res.status(409).json({ error: 'That username or email is already in use.' });
+    const recovery = crypto
+      .randomBytes(12)
+      .toString('hex')
+      .match(/.{1,6}/g)
+      .join('-');
+    const hash = await bcrypt.hash(data.password, 12);
+    const info = await db
+      .prepare('INSERT INTO users(username,email,password,recovery) VALUES(?,?,?,?)')
+      .run(data.username, data.email.toLowerCase(), hash, sha256(recovery));
+    const user = await db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
+    await createSession(req, res, user);
+    res.status(201).json({ user: safeUser(user), recoveryKey: recovery });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.post('/login', authLimiter, async (req, res, next) => {
+  try {
+    const data = z
+      .object({ email: z.string().trim().min(1).max(160), password: z.string().min(1).max(128) })
+      .parse(req.body);
+    const user = await db
+      .prepare('SELECT * FROM users WHERE email=? OR username=?')
+      .get(data.email, data.email);
+    if (!user || !(await bcrypt.compare(data.password, user.password)))
+      return res.status(401).json({ error: 'Your email, username, or password is incorrect.' });
+    await createSession(req, res, user);
+    res.json({ user: safeUser(user) });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.post('/logout', async (req, res) => {
+  if (req.cookies.ar_session)
+    await db.prepare('DELETE FROM sessions WHERE token=?').run(sha256(req.cookies.ar_session));
+  res.clearCookie('ar_session', {
+    httpOnly: true,
+    secure: req.secure,
+    sameSite: req.secure ? 'none' : 'lax',
+    partitioned: req.secure,
+    path: '/',
+  });
+  res.json({ ok: true });
+});
+accounts.post('/recover', authLimiter, async (req, res, next) => {
+  try {
+    const data = credentials.extend({ recoveryKey: z.string().min(15).max(100) }).parse(req.body);
+    const user = await db
+      .prepare('SELECT * FROM users WHERE email=? AND recovery=?')
+      .get(data.email, sha256(data.recoveryKey.trim()));
+    if (!user) return res.status(400).json({ error: 'The email or recovery key does not match.' });
+    const recovery = crypto
+      .randomBytes(12)
+      .toString('hex')
+      .match(/.{1,6}/g)
+      .join('-');
+    await db
+      .prepare('UPDATE users SET password=?,recovery=? WHERE id=?')
+      .run(await bcrypt.hash(data.password, 12), sha256(recovery), user.id);
+    await db.prepare('DELETE FROM sessions WHERE user_id=?').run(user.id);
+    await createSession(req, res, user);
+    res.json({ user: safeUser(user), recoveryKey: recovery });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.patch('/profile', requireAuth, async (req, res, next) => {
+  try {
+    const data = z
+      .object({
+        username: z.string().trim().min(3).max(28).optional(),
+        avatar: z.enum(['rift', 'sakura', 'moon', 'fire', 'ocean', 'leaf']).optional(),
+        settings: z.record(z.unknown()).optional(),
+      })
+      .parse(req.body);
+    if (data.username) {
+      const taken = await db
+        .prepare('SELECT id FROM users WHERE username=? AND id!=?')
+        .get(data.username, req.user.id);
+      if (taken) return res.status(409).json({ error: 'That username is already taken.' });
+      await db.prepare('UPDATE users SET username=? WHERE id=?').run(data.username, req.user.id);
+    }
+    if (data.avatar)
+      await db.prepare('UPDATE users SET avatar=? WHERE id=?').run(data.avatar, req.user.id);
+    if (data.settings) {
+      if (JSON.stringify(data.settings).length > 20000)
+        return res.status(400).json({ error: 'Settings are too large.' });
+      await db
+        .prepare('UPDATE users SET settings=? WHERE id=?')
+        .run(JSON.stringify({ ...JSON.parse(req.user.settings), ...data.settings }), req.user.id);
+    }
+    res.json({
+      user: safeUser(await db.prepare('SELECT * FROM users WHERE id=?').get(req.user.id)),
+    });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.post('/password', requireAuth, async (req, res, next) => {
+  try {
+    const data = z
+      .object({ currentPassword: z.string().max(128), password: z.string().min(8).max(128) })
+      .parse(req.body);
+    if (!(await bcrypt.compare(data.currentPassword, req.user.password)))
+      return res.status(400).json({ error: 'Your current password is incorrect.' });
+    await db
+      .prepare('UPDATE users SET password=? WHERE id=?')
+      .run(await bcrypt.hash(data.password, 12), req.user.id);
+    await db.prepare('DELETE FROM sessions WHERE user_id=?').run(req.user.id);
+    await createSession(req, res, req.user);
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+const itemSchema = z
+  .object({
+    id: z.union([z.string(), z.number()]).transform(String),
+    slug: z.string().min(1).max(200),
+    title: z.string().max(300),
+    poster: z.string().max(1200).optional(),
+    alternative: z.string().max(400).optional(),
+    type: z.string().max(40).optional(),
+    sub: z.number().optional(),
+    dub: z.number().optional(),
+    total: z.number().nullable().optional(),
+    score: z.number().nullable().optional(),
+  })
+  .passthrough();
+accounts.get('/library', requireAuth, async (req, res) =>
+  res.json({
+    items: (
+      await db
+        .prepare('SELECT * FROM library WHERE user_id=? ORDER BY updated_at DESC')
+        .all(req.user.id)
+    ).map((r) => ({ ...JSON.parse(r.data), folder: r.folder })),
+  }),
+);
+accounts.put('/library/:id', requireAuth, async (req, res, next) => {
+  try {
+    const { anime, folder } = z
+      .object({
+        anime: itemSchema,
+        folder: z.enum(['Watching', 'Plan to watch', 'Completed', 'On hold', 'Dropped']),
+      })
+      .parse(req.body);
+    if (anime.id !== req.params.id) return res.status(400).json({ error: 'Anime ID mismatch.' });
+    await db
+      .prepare(
+        'INSERT INTO library(user_id,anime_id,folder,data) VALUES(?,?,?,?) ON CONFLICT(user_id,anime_id) DO UPDATE SET folder=excluded.folder,data=excluded.data,updated_at=CURRENT_TIMESTAMP',
+      )
+      .run(req.user.id, anime.id, folder, JSON.stringify(anime));
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.delete('/library/:id', requireAuth, async (req, res) => {
+  await db
+    .prepare('DELETE FROM library WHERE user_id=? AND anime_id=?')
+    .run(req.user.id, req.params.id);
+  res.json({ ok: true });
+});
+accounts.post('/library/import', requireAuth, async (req, res, next) => {
+  try {
+    const data = z
+      .object({
+        items: z
+          .array(
+            itemSchema.extend({
+              folder: z
+                .enum(['Watching', 'Plan to watch', 'Completed', 'On hold', 'Dropped'])
+                .default('Plan to watch'),
+            }),
+          )
+          .max(2000),
+      })
+      .parse(req.body);
+    const sql =
+      'INSERT INTO library(user_id,anime_id,folder,data) VALUES(?,?,?,?) ON CONFLICT(user_id,anime_id) DO UPDATE SET folder=excluded.folder,data=excluded.data,updated_at=CURRENT_TIMESTAMP';
+    await db.batch(
+      data.items.map((a) => ({ sql, args: [req.user.id, a.id, a.folder, JSON.stringify(a)] })),
+    );
+    res.json({ ok: true, count: data.items.length });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.get('/history', requireAuth, async (req, res) =>
+  res.json({
+    items: (
+      await db
+        .prepare('SELECT data FROM history WHERE user_id=? ORDER BY updated_at DESC LIMIT 100')
+        .all(req.user.id)
+    ).map((r) => JSON.parse(r.data)),
+  }),
+);
+accounts.put('/history/:id', requireAuth, async (req, res, next) => {
+  try {
+    const data = itemSchema
+      .extend({
+        episode: z.number().int().min(1),
+        position: z.number().min(0).max(86400).default(0),
+        duration: z.number().min(0).max(86400).default(0),
+        watchedAt: z.string().optional(),
+      })
+      .parse(req.body);
+    data.watchedAt = new Date().toISOString();
+    await db
+      .prepare(
+        'INSERT INTO history(user_id,anime_id,data) VALUES(?,?,?) ON CONFLICT(user_id,anime_id) DO UPDATE SET data=excluded.data,updated_at=CURRENT_TIMESTAMP',
+      )
+      .run(req.user.id, req.params.id, JSON.stringify(data));
+    res.json({ ok: true });
+  } catch (e) {
+    next(e);
+  }
+});
+accounts.delete('/history/:id', requireAuth, async (req, res) => {
+  await db
+    .prepare('DELETE FROM history WHERE user_id=? AND anime_id=?')
+    .run(req.user.id, req.params.id);
+  res.json({ ok: true });
+});
