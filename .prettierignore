@@ -1,0 +1,8 @@
+node_modules
+dist
+data
+docs/licenses
+public/assets
+public/brand
+tests/screenshots
+package-lock.json

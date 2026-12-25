@@ -1,0 +1,45 @@
+{
+  "name": "anirift",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node server/index.js",
+    "build": "vite build",
+    "start": "node scripts/start.mjs",
+    "test": "node --test",
+    "test:e2e": "node scripts/e2e.mjs",
+    "test:cleanup": "node scripts/clean-test-data.mjs",
+    "format": "prettier --write \"src/**/*.{js,jsx,css}\" \"server/**/*.js\" \"scripts/*.{js,mjs}\" \"tests/*.js\" \"public/sw.js\" \"*.{js,json,md,yaml}\"",
+    "format:check": "prettier --check \"src/**/*.{js,jsx,css}\" \"server/**/*.js\" \"scripts/*.{js,mjs}\" \"tests/*.js\" \"public/sw.js\""
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.5.0",
+    "aniwatch": "^2.27.9",
+    "bcryptjs": "^3.0.2",
+    "better-sqlite3": "^11.9.1",
+    "cheerio": "^1.0.0",
+    "compression": "^1.7.5",
+    "cookie-parser": "^1.4.7",
+    "dotenv": "^16.5.0",
+    "express": "^4.21.2",
+    "hls.js": "^1.6.0",
+    "lucide-react": "^0.468.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-router-dom": "^7.6.0",
+    "vite": "^6.1.0",
+    "zod": "^3.24.0"
+  },
+  "devDependencies": {
+    "playwright": "^1.51.0",
+    "prettier": "^3.9.6"
+  },
+  "overrides": {
+    "qs": "^6.16.0"
+  },
+  "description": "AniRift — a full-stack anime discovery, streaming and community application.",
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

@@ -1,0 +1,15 @@
+services:
+  anirift:
+    build: .
+    ports:
+      - '3000:3000'
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATA_DIR: /app/storage
+      # APP_ORIGIN: https://your-public-host.example
+    volumes:
+      - anirift-data:/app/storage
+    restart: unless-stopped
+volumes:
+  anirift-data:
