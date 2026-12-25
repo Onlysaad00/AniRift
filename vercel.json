@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.js": {
-      "includeFiles": "{server/lib/schema.sql,data/*.json}"
+      "includeFiles": "{server/lib/schema.sql,data/*.json}",
       "maxDuration": 60
     }
   },
