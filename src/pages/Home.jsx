@@ -30,7 +30,6 @@ import {
 } from '../components/UI';
 import Rankings, { CommunityActivity, GenreCloud } from '../components/Rankings';
 import { SchedulePanel } from './Schedule';
-import { Alphabet } from '../components/Footer';
 import { Pin } from 'lucide-react';
 function PinnedAnnouncements() {
   const { data } = useRemote('/api/community/pinned', { cache: false });
@@ -77,6 +76,14 @@ export function Spotlight({ items }) {
     const timer = setInterval(() => setIndex((i) => (i + 1) % items.length), 7000);
     return () => clearInterval(timer);
   }, [hovered, items.length]);
+  useEffect(() => {
+    // Warm the next slide's backdrop so transitions never show an empty hero.
+    const next = items[(index + 1) % items.length];
+    const src = next && imgSrc(next.background || next.poster);
+    if (!src || src === '/brand/placeholder.svg') return;
+    const im = new Image();
+    im.src = src;
+  }, [index, items]);
   const a = items[index] || items[0];
   if (!a) return null;
   const name = title(a),
@@ -119,21 +126,19 @@ export function Spotlight({ items }) {
             </span>
           )}
           <span>{a.type || 'TV'}</span>
-          <i />
-          <span>
-            <Clock3 size={13} />
-            {a.duration || (a.total ? a.total + ' eps' : 'Anime')}
-          </span>
-          {a.year && (
+          {a.duration && (
             <>
               <i />
-              <span>{a.year}</span>
+              <span>
+                <Clock3 size={13} />
+                {a.duration}
+              </span>
             </>
           )}
-          {a.aired && (
+          {(a.aired || a.year) && (
             <>
               <i />
-              <span>{a.aired}</span>
+              <span>{a.aired || a.year}</span>
             </>
           )}
           {a.total > 0 && (
@@ -505,15 +510,6 @@ export default function Home() {
           <GenreCloud />
         </aside>
       </div>
-      <section className="home-alphabet">
-        <SectionHeading title="A–Z List">
-          <Link className="text-link" to="/az-list">
-            Browse all <ArrowRight size={14} />
-          </Link>
-        </SectionHeading>
-        <p>Browse anime by title, from A to Z.</p>
-        <Alphabet />
-      </section>
     </main>
   );
 }

@@ -18,6 +18,13 @@ const allowed = new Set([
   'images.animepahe.ru',
   'images.weserv.nl',
 ]);
+const directHosts = new Set([
+  'media.themoviedb.org',
+  'image.tmdb.org',
+  's4.anilist.co',
+  's3.anilist.co',
+  'cdn.myanimelist.net',
+]);
 export function localize(data) {
   if (Array.isArray(data)) return data.map(localize);
   if (data && typeof data === 'object') {
@@ -27,9 +34,18 @@ export function localize(data) {
         ['poster', 'background', 'image', 'bannerImage'].includes(k) &&
         typeof v === 'string' &&
         v.startsWith('https://')
-      )
-        result[k] = assets[v] || '/api/image?url=' + encodeURIComponent(v);
-      else result[k] = localize(v);
+      ) {
+        let host = '';
+        try {
+          host = new URL(v).hostname;
+        } catch {}
+        // TMDB/AniList/MAL artwork is hotlink-friendly and edge-cached;
+        // serving it directly skips a serverless proxy hop per image,
+        // which keeps hero backdrops fast on first paint.
+        result[k] = directHosts.has(host)
+          ? v
+          : assets[v] || '/api/image?url=' + encodeURIComponent(v);
+      } else result[k] = localize(v);
     }
     return result;
   }

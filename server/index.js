@@ -82,6 +82,27 @@ app.get(
   }),
 );
 app.get(
+  '/api/schedule/counts',
+  wrap(async (req) => {
+    const tz = Math.min(14, Math.max(-12, Number(req.query.tz) || 0));
+    const dates = [
+      ...new Set(
+        String(req.query.dates || '')
+          .split(',')
+          .filter(Boolean),
+      ),
+    ]
+      .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))
+      .slice(0, 7);
+    const results = await Promise.allSettled(dates.map((d) => anikoto.schedule(d, tz)));
+    const counts = {};
+    results.forEach((r, i) => {
+      counts[dates[i]] = r.status === 'fulfilled' ? r.value.items?.length || 0 : 0;
+    });
+    return { counts };
+  }),
+);
+app.get(
   '/api/random',
   wrap(async () => {
     try {
