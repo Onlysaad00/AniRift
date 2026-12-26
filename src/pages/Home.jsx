@@ -74,7 +74,7 @@ export function Spotlight({ items }) {
   const { title, quickSave, library } = useApp();
   useEffect(() => {
     if (hovered || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    const timer = setInterval(() => setIndex((i) => (i + 1) % items.length), 12000);
+    const timer = setInterval(() => setIndex((i) => (i + 1) % items.length), 7000);
     return () => clearInterval(timer);
   }, [hovered, items.length]);
   const a = items[index] || items[0];
