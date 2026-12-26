@@ -70,16 +70,32 @@ export async function home() {
       ...result.sections.flatMap((s) => s.items),
     ]);
     return result;
-  }).catch(async (e) => {
-    if (seed.latest.length) return { ...seed, stale: true };
-    throw e;
-  }).then((result) => {
-    // The provider sometimes returns a home page without a featured carousel.
-    // Apply the fallback after reading the cache as well as after a fresh fetch.
-    if (result.spotlight?.length) return result;
-    const spotlight = seed.spotlight.length ? seed.spotlight : (result.latest || []).slice(0, 9);
-    return { ...result, spotlight };
-  });
+  })
+    .catch(async (e) => {
+      if (seed.latest.length) return { ...seed, stale: true };
+      throw e;
+    })
+    .then((result) => {
+      // The provider sometimes returns a home page without a featured carousel.
+      // Apply the fallback after reading the cache as well as after a fresh fetch.
+      const spotlight = result.spotlight?.length
+        ? result.spotlight
+        : seed.spotlight.length
+          ? seed.spotlight
+          : (result.latest || []).slice(0, 9);
+      const trending =
+        result.trending?.length || result.top?.day?.length
+          ? result.trending?.length
+            ? result.trending
+            : result.top.day
+          : seed.trending || seed.top?.day || [];
+      return {
+        ...result,
+        spotlight,
+        trending,
+        popular: result.popular?.length ? result.popular : trending,
+      };
+    });
 }
 function catalogURL(q) {
   let route = '/filter';
@@ -99,9 +115,28 @@ function catalogURL(q) {
     !q.sort
   )
     route = '/genre/' + slugify(q.genre);
-  if (q.type && !q.q && !q.genre && !q.year && !q.season && !q.sort && !q.language)
+  if (
+    q.type &&
+    !String(q.type).includes(',') &&
+    !q.q &&
+    !q.genre &&
+    !q.year &&
+    !q.season &&
+    !q.sort &&
+    !q.language
+  )
     route = '/type/' + slugify(q.type);
-  if (q.status && !q.q && !q.genre && !q.type && !q.year && !q.season && !q.sort && !q.language)
+  if (
+    q.status &&
+    !String(q.status).includes(',') &&
+    !q.q &&
+    !q.genre &&
+    !q.type &&
+    !q.year &&
+    !q.season &&
+    !q.sort &&
+    !q.language
+  )
     route = '/status/' + slugify(q.status);
   if (q.letter) route = '/az-list/' + (q.letter === 'all' ? '' : encodeURIComponent(q.letter));
   if (q.studio) route = '/studio/' + slugify(q.studio);
@@ -124,7 +159,11 @@ function catalogURL(q) {
     rating: 'rating[]',
     source: 'source[]',
   }))
-    if (q[key]) url.searchParams.set(param, String(q[key]).slice(0, 60));
+    // Multi-select groups arrive comma-joined; forward each value as its own
+    // repeated parameter, which is how the upstream filter form submits them.
+    if (q[key])
+      for (const value of String(q[key]).split(',').filter(Boolean))
+        url.searchParams.append(param, value.slice(0, 60));
   if (q.sort) url.searchParams.set('sort', String(q.sort));
   else if (q.category === 'latest-added') url.searchParams.set('sort', 'latest-added');
   for (const key of ['ep_min', 'ep_max'])
@@ -144,12 +183,28 @@ export async function catalog(q = {}) {
       all = all.filter((a) =>
         (a.title + ' ' + a.alternative).toLowerCase().includes(q.q.toLowerCase()),
       );
-    if (q.genre) all = all.filter((a) => a.genres?.some((g) => slugify(g) === slugify(q.genre)));
-    if (q.type) all = all.filter((a) => slugify(a.type) === slugify(q.type));
-    if (q.status) all = all.filter((a) => slugify(a.status) === slugify(q.status));
-    if (q.year) all = all.filter((a) => a.year === Number(q.year));
-    if (q.season) all = all.filter((a) => a.season === q.season);
-    if (q.language) all = all.filter((a) => a[q.language] > 0);
+    const members = (v) =>
+      String(v || '')
+        .split(',')
+        .filter(Boolean);
+    if (q.genre)
+      all = all.filter((a) =>
+        members(q.genre).some((g) => a.genres?.some((x) => slugify(x) === slugify(g))),
+      );
+    if (q.type)
+      all = all.filter((a) => members(q.type).some((t) => slugify(a.type) === slugify(t)));
+    if (q.status)
+      all = all.filter((a) => members(q.status).some((s) => slugify(a.status) === slugify(s)));
+    if (q.year) all = all.filter((a) => members(q.year).map(Number).includes(a.year));
+    if (q.season)
+      all = all.filter((a) =>
+        members(q.season).some((s) => String(a.season || '').toLowerCase() === s.toLowerCase()),
+      );
+    if (q.language) all = all.filter((a) => members(q.language).some((l) => a[l] > 0));
+    if (q.rating)
+      all = all.filter((a) => members(q.rating).some((r) => slugify(a.rating) === slugify(r)));
+    if (q.source)
+      all = all.filter((a) => members(q.source).some((s) => slugify(a.source) === slugify(s)));
     if (q.letter && q.letter !== 'all')
       all = all.filter((a) =>
         q.letter === '0-9'
@@ -238,6 +293,39 @@ export async function related(slug) {
     return r;
   });
 }
+// Join schedule rows with whatever the catalog already knows about each title
+// (poster, genres, synopsis, badges) so the schedule can render rich cards
+// instead of bare text rows. Unknown titles simply keep their parsed fields.
+async function enrichSchedule(items) {
+  const slugs = [...new Set(items.map((a) => a.slug).filter(Boolean))];
+  if (!slugs.length) return items;
+  let rows = [];
+  try {
+    rows = await db
+      .prepare(
+        'SELECT slug,data FROM catalog WHERE slug IN (' + slugs.map(() => '?').join(',') + ')',
+      )
+      .all(...slugs);
+  } catch {
+    return items;
+  }
+  const bySlug = new Map(rows.map((r) => [r.slug, JSON.parse(r.data)]));
+  return items.map((item) => {
+    const known = bySlug.get(item.slug);
+    if (!known) return item;
+    return {
+      ...item,
+      poster: item.poster || known.poster || '',
+      description: known.description || '',
+      genres: known.genres || [],
+      score: known.score || null,
+      type: known.type || '',
+      sub: known.sub || 0,
+      dub: known.dub || 0,
+      status: known.status || '',
+    };
+  });
+}
 export async function schedule(date, tz = 0) {
   return cached(`schedule:${date}:${tz}`, 300000, async () => {
     const time = Math.floor(new Date(`${date}T00:00:00Z`).getTime() / 1000);
@@ -247,7 +335,7 @@ export async function schedule(date, tz = 0) {
       })
     ).json();
     if (res.status !== 200 || !res.result) throw new Error('Schedule is unavailable.');
-    return { items: parseSchedule(res.result), date, source: 'Anikoto' };
+    return { items: await enrichSchedule(parseSchedule(res.result)), date, source: 'Anikoto' };
   }).catch(async () => {
     const data = await recent(1, 50).catch(() => ({ items: seed.latest }));
     const items = data.items
@@ -262,6 +350,13 @@ export async function schedule(date, tz = 0) {
         time: new Date((a.nextAir + Number(tz) * 3600) * 1000).toISOString().slice(11, 16),
         episode: a.nextEpisode,
         poster: a.poster,
+        description: a.description || '',
+        genres: a.genres || [],
+        score: a.score || null,
+        type: a.type || '',
+        sub: a.sub || 0,
+        dub: a.dub || 0,
+        status: a.status || '',
       }));
     return { date, items, source: 'Anikoto', partial: true };
   });

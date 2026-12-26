@@ -31,7 +31,7 @@ import {
 import Episodes from '../components/Episodes';
 import Comments from '../components/Comments';
 export function AnimeInformation({ anime: a, compact = false }) {
-  const { title, setListModal, library, copy, requireLogin, toast } = useApp();
+  const { title, setListModal, library, history, copy, requireLogin, toast } = useApp();
   const [more, setMore] = useState(false),
     [ratingModal, setRatingModal] = useState(false),
     [rating, setRating] = useState(8),
@@ -41,6 +41,7 @@ export function AnimeInformation({ anime: a, compact = false }) {
     cache: false,
   });
   const saved = library.find((x) => String(x.id) === String(a.id));
+  const watched = history.find((x) => String(x.id) === String(a.id));
   const getTrailer = async () => {
     if (!a.malId) {
       toast('No trailer is listed for this anime.');
@@ -141,9 +142,12 @@ export function AnimeInformation({ anime: a, compact = false }) {
         )}
         <div className="detail-buttons">
           {!compact && (
-            <Link to={'/watch/' + a.slug} className="btn primary">
+            <Link
+              to={'/watch/' + a.slug + (watched?.episode ? '/ep-' + watched.episode : '')}
+              className="btn primary"
+            >
               <Play size={16} fill="currentColor" />
-              Watch now
+              {watched?.episode ? `Resume EP ${watched.episode}` : 'Watch now'}
             </Link>
           )}
           <button className="btn secondary" onClick={() => setListModal(a)}>
@@ -164,6 +168,19 @@ export function AnimeInformation({ anime: a, compact = false }) {
             </Link>
           )}
         </div>
+        {!compact && a.nextEpisode && a.nextAir * 1000 > Date.now() && (
+          <p className="next-episode-note">
+            <CalendarDays size={14} />
+            Episode {a.nextEpisode} is predicted to arrive on{' '}
+            {new Date(a.nextAir * 1000).toLocaleString(undefined, {
+              month: 'short',
+              day: 'numeric',
+              year: 'numeric',
+              hour: 'numeric',
+              minute: '2-digit',
+            })}
+          </p>
+        )}
         {!compact && (
           <div className="anime-facts">
             {details.map(([label, value]) => (
@@ -185,6 +202,12 @@ export function AnimeInformation({ anime: a, compact = false }) {
           {a.malId && (
             <a href={'https://myanimelist.net/anime/' + a.malId} target="_blank" rel="noreferrer">
               View on MAL
+              <ExternalLink size={11} />
+            </a>
+          )}
+          {a.anilistId && (
+            <a href={'https://anilist.co/anime/' + a.anilistId} target="_blank" rel="noreferrer">
+              View on AniList
               <ExternalLink size={11} />
             </a>
           )}

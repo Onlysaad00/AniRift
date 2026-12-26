@@ -98,6 +98,9 @@ export function parseHome(html) {
     latest,
     upcoming,
     top,
+    // Today's most-viewed titles power the Trending rail and popular searches.
+    trending: top.day,
+    popular: top.day,
     sections,
     genres,
     updatedAt: new Date().toISOString(),

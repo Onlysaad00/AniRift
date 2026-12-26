@@ -55,11 +55,11 @@ The Docker setup uses Node 22 and a named volume for persistent database/image-c
 
 ## What’s included
 
-- Cinematic spotlight carousel, live latest episodes, popular rankings, upcoming listings, release lists, and estimated schedules.
-- Search with suggestions; filters for genres, type, status, year, season, SUB/DUB, rating, source, episode count, and sorting; pagination and list/grid views.
+- Cinematic spotlight carousel with ghost rank, aired dates, thumbnail navigation, and autoplay progress; a Trending Now rail; live latest episodes; popular rankings; upcoming listings; release lists; and a rich estimated schedule with posters, synopses, genre tags, per-day episode counts, and relative air times.
+- Search with keyboard-navigable (↑/↓/Enter) suggestions, recent searches, and popular searches; multi-select chip filters for genres, type, status, year, season, SUB/DUB, rating, and source, plus episode-count range and sorting; pagination and list/grid views.
 - Genre, type, status, studio, producer, and A–Z catalog routes.
 - Anime detail pages, available episodes, related titles, recommendations, trailers when supplied, and user ratings.
-- Working Anikoto episode embeds, SUB/DUB selection, episode search/ranges, previous/next, auto-next, supported auto-skip, theater mode, dim lights, and playback progress/resume.
+- Working Anikoto episode embeds, SUB/DUB selection, episode search, Sub & Dub / Only Sub / Only Dub filtering, episode-range chips, previous/next, auto-next, supported auto-skip, structured intro/outro skip-time contributions, theater mode, dim lights, a live predicted next-episode countdown, and playback progress/resume.
 - A separate, server-side **AniWatch adapter** with title matching, episode/server lookup, HLS playback, subtitle tracks, and quality selection. It fails gracefully without breaking Anikoto.
 - Guest and account watchlists with five folders, JSON import/export, persistent history, profile avatars, preferences, and account-data export.
 - Real registration/sign-in, bcrypt password hashes, opaque HTTP-only sessions, password changes, and one-time account recovery keys.

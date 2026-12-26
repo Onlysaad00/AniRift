@@ -27,8 +27,8 @@ import {
   Command,
 } from 'lucide-react';
 import { useApp } from '../context';
-import { api, useRemote, imgSrc } from '../lib';
-import { Avatar, Image } from './UI';
+import { api, getLocal, setLocal, useRemote, imgSrc } from '../lib';
+import { Avatar, EpisodeBadges, Image } from './UI';
 export function SearchBox({ large = false, onSearch }) {
   const navigate = useNavigate(),
     ref = useRef(),
@@ -36,7 +36,21 @@ export function SearchBox({ large = false, onSearch }) {
   const { title } = useApp();
   const [query, setQuery] = useState(''),
     [open, setOpen] = useState(false),
-    [debounced, setDebounced] = useState('');
+    [debounced, setDebounced] = useState(''),
+    [activeIndex, setActiveIndex] = useState(-1),
+    [recents, setRecents] = useState(() => getLocal('recent-searches', []));
+  const saveRecent = (term) => {
+    const clean = String(term || '').trim();
+    if (!clean) return;
+    setRecents((prev) => {
+      const next = [clean, ...prev.filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(
+        0,
+        6,
+      );
+      setLocal('recent-searches', next);
+      return next;
+    });
+  };
   const { data: home } = useRemote('/api/home');
   useEffect(() => {
     const t = setTimeout(() => setDebounced(query), 280);
@@ -70,12 +84,34 @@ export function SearchBox({ large = false, onSearch }) {
   const submit = (e) => {
     e?.preventDefault();
     if (!query.trim()) return;
+    saveRecent(query);
     setOpen(false);
     navigate('/search?keyword=' + encodeURIComponent(query.trim()));
     ref.current?.blur();
     onSearch?.();
   };
   const items = (debounced ? results?.items : home?.popular || home?.spotlight)?.slice(0, 5) || [];
+  useEffect(() => setActiveIndex(-1), [debounced, query]);
+  const openAnime = (a) => {
+    saveRecent(title(a));
+    setOpen(false);
+    navigate('/anime/' + a.slug);
+    ref.current?.blur();
+    onSearch?.();
+  };
+  const onKeyDown = (e) => {
+    if (e.key === 'ArrowDown' && items.length) {
+      e.preventDefault();
+      setOpen(true);
+      setActiveIndex((i) => (i + 1) % items.length);
+    } else if (e.key === 'ArrowUp' && items.length) {
+      e.preventDefault();
+      setActiveIndex((i) => (i <= 0 ? items.length - 1 : i - 1));
+    } else if (e.key === 'Enter' && activeIndex >= 0 && items[activeIndex]) {
+      e.preventDefault();
+      openAnime(items[activeIndex]);
+    }
+  };
   return (
     <div className={`search-box ${large ? 'search-large' : ''}`} ref={box}>
       <form onSubmit={submit}>
@@ -88,6 +124,7 @@ export function SearchBox({ large = false, onSearch }) {
             setOpen(true);
           }}
           onFocus={() => setOpen(true)}
+          onKeyDown={onKeyDown}
           placeholder="Search your next anime…"
           aria-label="Search anime"
           autoComplete="off"
@@ -123,14 +160,48 @@ export function SearchBox({ large = false, onSearch }) {
       {open && (
         <div className="search-results">
           <div className="search-results-label">
-            {query ? 'SEARCH RESULTS' : 'POPULAR SEARCHES'}
+            {query ? 'SEARCH RESULTS' : recents.length ? 'RECENT SEARCHES' : 'POPULAR SEARCHES'}
             {loading && <span className="search-loader" />}
+            {!query && recents.length > 0 && (
+              <button
+                type="button"
+                className="search-recent-clear"
+                onClick={() => {
+                  setRecents([]);
+                  setLocal('recent-searches', []);
+                }}
+              >
+                Clear
+              </button>
+            )}
           </div>
-          {items.map((a) => (
+          {!query && recents.length > 0 && (
+            <div className="search-recents">
+              {recents.map((r) => (
+                <button
+                  key={r}
+                  type="button"
+                  className="search-recent-chip"
+                  onClick={() => {
+                    saveRecent(r);
+                    setOpen(false);
+                    navigate('/search?keyword=' + encodeURIComponent(r));
+                    onSearch?.();
+                  }}
+                >
+                  <History size={12} /> {r}
+                </button>
+              ))}
+            </div>
+          )}
+          {items.map((a, i) => (
             <Link
               key={a.id}
               to={'/anime/' + a.slug}
+              className={activeIndex === i ? 'active' : ''}
+              onMouseEnter={() => setActiveIndex(i)}
               onClick={() => {
+                saveRecent(title(a));
                 setOpen(false);
                 onSearch?.();
               }}
@@ -140,7 +211,11 @@ export function SearchBox({ large = false, onSearch }) {
                 <strong>{title(a)}</strong>
                 <small>
                   {a.type} · {a.total || a.sub || '—'} episodes
+                  {a.score > 0 ? ` · ★ ${Number(a.score).toFixed(1)}` : ''}
                 </small>
+                <span className="search-item-badges">
+                  <EpisodeBadges anime={a} compact />
+                </span>
               </span>
               <ArrowUpRight size={16} />
             </Link>
@@ -154,7 +229,8 @@ export function SearchBox({ large = false, onSearch }) {
             </button>
           )}
           <div className="search-tip">
-            <kbd>Enter</kbd> to search <kbd>Esc</kbd> to close
+            <kbd>↑</kbd>
+            <kbd>↓</kbd> to navigate <kbd>Enter</kbd> to open <kbd>Esc</kbd> to close
           </div>
         </div>
       )}

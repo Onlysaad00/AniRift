@@ -45,6 +45,38 @@ const Select = ({ label, name, values, value, onChange, empty = 'All' }) => (
     </select>
   </label>
 );
+const ChipGroup = ({ label, name, values, value, onChange }) => {
+  const selected = String(value || '')
+    .split(',')
+    .filter(Boolean);
+  const toggle = (v) =>
+    onChange(
+      name,
+      selected.includes(v) ? selected.filter((x) => x !== v).join(',') : [...selected, v].join(','),
+    );
+  return (
+    <div className="filter-field chip-group">
+      <span>{label}</span>
+      <div className="chip-group-options">
+        {values.map((x) => {
+          const v = typeof x === 'object' ? x.value : x;
+          const l = typeof x === 'object' ? x.label : x;
+          return (
+            <button
+              type="button"
+              key={v}
+              className={selected.includes(v) ? 'active' : ''}
+              aria-pressed={selected.includes(v)}
+              onClick={() => toggle(v)}
+            >
+              {l}
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
 export default function Catalog() {
   const location = useLocation(),
     navigate = useNavigate(),
@@ -171,14 +203,14 @@ export default function Catalog() {
             <span>Refine your rift.</span>
           </div>
           <div className="filter-fields">
-            <Select
+            <ChipGroup
               label="Type"
               name="type"
               values={['TV', 'Movie', 'OVA', 'ONA', 'Special', 'TV_SHORT', 'TV Special', 'Music']}
               value={draft.type}
               onChange={change}
             />
-            <Select
+            <ChipGroup
               label="Status"
               name="status"
               values={[
@@ -196,17 +228,17 @@ export default function Catalog() {
               value={draft.year}
               onChange={change}
             />
-            <Select
+            <ChipGroup
               label="Season"
               name="season"
               values={['winter', 'spring', 'summer', 'fall'].map((s) => ({
                 value: s,
                 label: labelSlug(s),
               }))}
-              value={draft.season?.toLowerCase()}
+              value={draft.season}
               onChange={change}
             />
-            <Select
+            <ChipGroup
               label="Language"
               name="language"
               values={[
@@ -279,14 +311,14 @@ export default function Catalog() {
           )}
           {advanced && (
             <div className="filter-fields advanced">
-              <Select
+              <ChipGroup
                 label="Age rating"
                 name="rating"
                 values={['G', 'PG', 'PG-13', 'R', 'R+', 'Rx']}
                 value={draft.rating}
                 onChange={change}
               />
-              <Select
+              <ChipGroup
                 label="Source"
                 name="source"
                 values={[
@@ -349,20 +381,29 @@ export default function Catalog() {
       )}
       {active.length > 0 && (
         <div className="active-filters">
-          {active.map(([k, v]) => (
-            <button
-              key={k}
-              onClick={() => {
-                const next = { ...filters };
-                delete next[k];
-                delete next.page;
-                navigate('/filter?' + toQuery(next));
-              }}
-            >
-              <span>{labelSlug(k)}:</span> {labelSlug(v)}
-              <X size={12} />
-            </button>
-          ))}
+          {active.flatMap(([k, v]) =>
+            String(v)
+              .split(',')
+              .filter(Boolean)
+              .map((single) => (
+                <button
+                  key={k + ':' + single}
+                  onClick={() => {
+                    const next = { ...filters };
+                    const rest = String(next[k])
+                      .split(',')
+                      .filter((x) => x !== single);
+                    if (rest.length) next[k] = rest.join(',');
+                    else delete next[k];
+                    delete next.page;
+                    navigate('/filter?' + toQuery(next));
+                  }}
+                >
+                  <span>{labelSlug(k)}:</span> {labelSlug(single)}
+                  <X size={12} />
+                </button>
+              )),
+          )}
           <button onClick={clear}>Clear all</button>
         </div>
       )}

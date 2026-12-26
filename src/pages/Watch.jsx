@@ -16,14 +16,59 @@ import {
   ExternalLink,
   Bookmark,
   FastForward,
+  CalendarClock,
+  X,
 } from 'lucide-react';
 import { useApp } from '../context';
-import { useRemote, send } from '../lib';
+import { useRemote, send, getLocal, setLocal } from '../lib';
 import { Loading, ErrorState, Breadcrumbs, Empty } from '../components/UI';
 import { EmbedPlayer, AniWatchPlayer } from '../components/Player';
 import Episodes from '../components/Episodes';
 import { AnimeInformation, RelatedAnime } from './Anime';
 import Comments, { ReportModal } from '../components/Comments';
+function NextEpisodeCountdown({ anime }) {
+  const [now, setNow] = useState(() => Date.now());
+  const dismissKey = 'next-ep-dismissed:' + anime.id + ':' + anime.nextEpisode;
+  const [dismissed, setDismissed] = useState(() => getLocal(dismissKey, false));
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const target = anime.nextAir ? anime.nextAir * 1000 : 0;
+  if (dismissed || !anime.nextEpisode || !target || target <= now) return null;
+  const diff = target - now;
+  const days = Math.floor(diff / 86400000),
+    hours = Math.floor((diff % 86400000) / 3600000),
+    minutes = Math.floor((diff % 3600000) / 60000),
+    seconds = Math.floor((diff % 60000) / 1000);
+  const when = new Date(target).toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+  return (
+    <div className="next-episode-banner" role="status">
+      <CalendarClock size={17} />
+      <p>
+        Episode {anime.nextEpisode} is predicted to arrive on <strong>{when}</strong> ({days}{' '}
+        {days === 1 ? 'day' : 'days'}, {hours} {hours === 1 ? 'hour' : 'hours'}, {minutes}{' '}
+        {minutes === 1 ? 'minute' : 'minutes'}, {seconds} {seconds === 1 ? 'second' : 'seconds'})
+      </p>
+      <button
+        className="icon-btn"
+        aria-label="Dismiss next episode countdown"
+        onClick={() => {
+          setDismissed(true);
+          setLocal(dismissKey, true);
+        }}
+      >
+        <X size={15} />
+      </button>
+    </div>
+  );
+}
 function PlayerToggle({ value, onChange, label }) {
   return (
     <button
@@ -74,8 +119,10 @@ export default function Watch() {
       record(data.anime, episode.number, position, duration);
     }
   };
-  const go = (number, autoplay = false) =>
-    navigate(`/watch/${slug}/ep-${number}?lang=${language}${autoplay ? '&autoplay=1' : ''}`);
+  const go = (number, autoplay = false, langOverride) =>
+    navigate(
+      `/watch/${slug}/ep-${number}?lang=${langOverride || language}${autoplay ? '&autoplay=1' : ''}`,
+    );
   const index = data?.episodes?.findIndex((e) => e.id === episode?.id) || 0;
   const prev = data?.episodes?.[index - 1],
     next = data?.episodes?.[index + 1];
@@ -316,13 +363,15 @@ export default function Watch() {
             </div>
             <Episodes
               compact
+              showAudioFilter
               anime={anime}
               episodes={episodes}
               active={episode.number}
               language={language}
-              onSelect={go}
+              onSelect={(number, lang) => go(number, false, lang)}
             />
           </div>
+          <NextEpisodeCountdown anime={anime} />
           <div className="watch-bottom-toolbar">
             <div>
               <button className="btn quiet small" onClick={createRoom} disabled={creatingRoom}>

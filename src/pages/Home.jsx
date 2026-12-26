@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Play,
@@ -86,7 +86,7 @@ export function Spotlight({ items }) {
   const move = (dir) => setIndex((i) => (i + dir + items.length) % items.length);
   return (
     <section
-      className="spotlight"
+      className={`spotlight ${hovered ? 'paused' : ''}`}
       aria-roledescription="carousel"
       aria-label="Featured anime"
       onMouseEnter={() => setHovered(true)}
@@ -98,6 +98,9 @@ export function Spotlight({ items }) {
         <Image src={a.background || a.poster} alt="" fetchPriority="high" />
         <div className="spotlight-gradient" />
       </div>
+      <span className="spotlight-rank" aria-hidden="true">
+        #{index + 1}
+      </span>
       <div className="spotlight-content" key={'copy' + a.id}>
         <div className="spotlight-eyebrow">
           <span className="spotlight-pill">
@@ -125,6 +128,18 @@ export function Spotlight({ items }) {
             <>
               <i />
               <span>{a.year}</span>
+            </>
+          )}
+          {a.aired && (
+            <>
+              <i />
+              <span>{a.aired}</span>
+            </>
+          )}
+          {a.total > 0 && (
+            <>
+              <i />
+              <span>{a.total} eps</span>
             </>
           )}
           <span className="quality-badge">HD</span>
@@ -155,6 +170,23 @@ export function Spotlight({ items }) {
             {saved ? <Check size={22} /> : <Plus size={22} />}
           </button>
         </div>
+      </div>
+      <div className="spotlight-progress" aria-hidden="true">
+        <i key={index} />
+      </div>
+      <div className="spotlight-thumbs" aria-label="Spotlight titles">
+        {items.map((item, i) => (
+          <button
+            key={item.id}
+            className={index === i ? 'active' : ''}
+            onClick={() => setIndex(i)}
+            aria-label={'Show spotlight ' + (i + 1) + ': ' + item.title}
+            aria-current={index === i ? 'true' : undefined}
+          >
+            <Image src={item.poster} alt="" loading="lazy" />
+            <span>#{i + 1}</span>
+          </button>
+        ))}
       </div>
       <div className="spotlight-bottom">
         <div className="spotlight-dots">
@@ -230,6 +262,65 @@ export function ContinueWatching({ limit = 4 }) {
     </section>
   );
 }
+export function TrendingRail({ items }) {
+  const rail = useRef(null);
+  const { title } = useApp();
+  const scroll = (dir) =>
+    rail.current?.scrollBy({ left: dir * rail.current.clientWidth * 0.8, behavior: 'smooth' });
+  if (!items?.length) return null;
+  return (
+    <section className="trending-section">
+      <SectionHeading title="Trending now" icon={Flame}>
+        <div className="tiny-pager">
+          <button onClick={() => scroll(-1)} aria-label="Scroll trending left">
+            <ChevronLeft size={17} />
+          </button>
+          <button onClick={() => scroll(1)} aria-label="Scroll trending right">
+            <ChevronRight size={17} />
+          </button>
+        </div>
+        <Link className="text-link" to="/most-viewed">
+          Most viewed <ArrowRight size={14} />
+        </Link>
+      </SectionHeading>
+      <div className="trending-rail" ref={rail}>
+        {items.slice(0, 12).map((a, i) => (
+          <article className="trending-card" key={a.id}>
+            <span className="trending-rank" aria-hidden="true">
+              {i + 1}
+            </span>
+            <Link
+              className="trending-poster"
+              to={'/watch/' + a.slug}
+              aria-label={'Watch ' + title(a)}
+            >
+              <Image src={a.poster} alt={title(a)} loading="lazy" />
+              <span className="trending-play">
+                <Play size={20} fill="currentColor" />
+              </span>
+              {a.score > 0 && (
+                <span className="card-score">
+                  <Star size={10} fill="currentColor" />
+                  {Number(a.score).toFixed(1)}
+                </span>
+              )}
+            </Link>
+            <Link className="trending-title" to={'/anime/' + a.slug} title={title(a)}>
+              {title(a)}
+            </Link>
+            <div className="trending-meta">
+              <EpisodeBadges anime={a} compact />
+              <span>
+                {a.type}
+                {a.year ? ` · ${a.year}` : ''}
+              </span>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
 export default function Home() {
   const { data, loading, error, refresh } = useRemote('/api/home');
   const { copy, title } = useApp();
@@ -287,6 +378,7 @@ export default function Home() {
       />
       <PinnedAnnouncements />
       <ContinueWatching />
+      <TrendingRail items={data.trending} />
       {notice && (
         <div className="share-strip">
           <div>
