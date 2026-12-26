@@ -224,6 +224,14 @@ export default function Settings() {
                 <p>Your account security and your data.</p>
               </div>
             </div>
+            {user?.google && (
+              <div className="setting-row">
+                <div>
+                  <h3>Google account linked</h3>
+                  <p>You can sign in with Google using {user.email}.</p>
+                </div>
+              </div>
+            )}
             <div className="setting-row">
               <div>
                 <h3>Export your AniRift data</h3>

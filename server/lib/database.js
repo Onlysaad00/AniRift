@@ -32,6 +32,24 @@ if (!(await db.prepare('PRAGMA table_info(users)').all()).some((c) => c.name ===
       throw error;
   }
 }
+if (!(await db.prepare('PRAGMA table_info(users)').all()).some((c) => c.name === 'google_sub')) {
+  try {
+    // SQLite cannot add a UNIQUE column in place; add it plainly and cover
+    // it with a unique index below (which still allows multiple NULLs).
+    await db.prepare('ALTER TABLE users ADD COLUMN google_sub TEXT').run();
+  } catch (error) {
+    // Another instance may have completed the same migration.
+    if (!(await db.prepare('PRAGMA table_info(users)').all()).some((c) => c.name === 'google_sub'))
+      throw error;
+  }
+}
+try {
+  await db
+    .prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub)')
+    .run();
+} catch {
+  // Index creation is best-effort; sign-in checks still guard by google_sub.
+}
 const catalogSQL =
   'INSERT INTO catalog (id,slug,title,data) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET slug=excluded.slug,title=excluded.title,data=excluded.data ON CONFLICT DO NOTHING';
 export async function rememberAnime(items) {

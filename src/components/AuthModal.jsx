@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Eye,
@@ -13,8 +13,68 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { useApp } from '../context';
-import { send, downloadJSON } from '../lib';
+import { api, send, downloadJSON } from '../lib';
 import { Modal } from './UI';
+let gisPromise = null;
+function loadGoogleScript() {
+  if (window.google?.accounts?.id) return Promise.resolve();
+  gisPromise ??= new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('load failed'));
+    document.head.appendChild(script);
+  });
+  return gisPromise;
+}
+function GoogleButton({ onCredential, onError }) {
+  const [clientId, setClientId] = useState(null);
+  const hostRef = useRef(null);
+  const callbackRef = useRef(onCredential);
+  callbackRef.current = onCredential;
+  useEffect(() => {
+    let live = true;
+    api('/api/auth/config')
+      .then((c) => live && setClientId(c.googleClientId || ''))
+      .catch(() => live && setClientId(''));
+    return () => {
+      live = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!clientId) return;
+    let live = true;
+    loadGoogleScript()
+      .then(() => {
+        if (!live || !window.google?.accounts?.id || !hostRef.current) return;
+        window.google.accounts.id.initialize({
+          client_id: clientId,
+          callback: (response) => callbackRef.current?.(response.credential),
+        });
+        hostRef.current.replaceChildren();
+        window.google.accounts.id.renderButton(hostRef.current, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          width: Math.max(200, Math.min(400, hostRef.current.clientWidth || 320)),
+        });
+      })
+      .catch(() => live && onError('Google sign-in could not be loaded right now.'));
+    return () => {
+      live = false;
+    };
+  }, [clientId, onError]);
+  if (!clientId) return null;
+  return (
+    <div className="google-auth">
+      <div className="google-divider">
+        <span>OR CONTINUE WITH</span>
+      </div>
+      <div className="google-btn-host" ref={hostRef} aria-label="Continue with Google" />
+    </div>
+  );
+}
 export default function AuthModal() {
   const { authModal, setAuthModal, onAuth, toast, copy } = useApp();
   const [busy, setBusy] = useState(false),
@@ -27,6 +87,21 @@ export default function AuthModal() {
     setAuthModal(next);
     setError('');
   };
+  async function googleCredential(idToken) {
+    if (busy) return;
+    setError('');
+    setBusy(true);
+    try {
+      const data = await send('/api/auth/google', { idToken });
+      await onAuth(data);
+      setAuthModal(null);
+      toast(`Welcome, ${data.user.username}.`);
+    } catch (e) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
   async function submit(e) {
     e.preventDefault();
     setError('');
@@ -242,6 +317,9 @@ export default function AuthModal() {
               {!busy && <ArrowRight size={17} />}
             </button>
           </form>
+          {mode !== 'recover' && (
+            <GoogleButton onCredential={googleCredential} onError={setError} />
+          )}
           <div className="auth-switch">
             {mode === 'register' ? (
               <>

@@ -12515,3 +12515,29 @@ kbd {
 .filter-panel:has(.menu-select.open) {
   overflow: visible;
 }
+
+.google-auth {
+  margin-top: 18px;
+}
+.google-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+}
+.google-divider::before,
+.google-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+.google-btn-host {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
