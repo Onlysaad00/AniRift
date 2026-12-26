@@ -105,7 +105,7 @@ export const toQuery = (values) => {
 export const imgSrc = (src) =>
   typeof src === 'string' &&
   (/^(\/assets\/|\/brand\/|\/api\/image\?)/.test(src) ||
-    /^https:\/\/(cdn\.anipixcdn\.co|s4\.anilist\.co|s3\.anilist\.co|image\.tmdb\.org|cdn\.myanimelist\.net)\//.test(
+    /^https:\/\/(cdn\.anipixcdn\.co|s4\.anilist\.co|s3\.anilist\.co|image\.tmdb\.org|media\.themoviedb\.org|cdn\.myanimelist\.net)\//.test(
       src,
     ))
     ? src

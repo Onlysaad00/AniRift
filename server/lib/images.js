@@ -13,6 +13,7 @@ const allowed = new Set([
   's4.anilist.co',
   's3.anilist.co',
   'image.tmdb.org',
+  'media.themoviedb.org',
   'cdn.myanimelist.net',
   'images.animepahe.ru',
   'images.weserv.nl',
@@ -52,7 +53,7 @@ export async function imageRoute(req, res) {
     if (fs.existsSync(file) && fs.existsSync(meta)) {
       res
         .set('Content-Type', JSON.parse(fs.readFileSync(meta)).type)
-        .set('Cache-Control', 'public,max-age=86400');
+        .set('Cache-Control', 'public,max-age=31536000,immutable');
       return res.sendFile(file);
     }
     const r = await fetch(url, {
@@ -83,7 +84,7 @@ export async function imageRoute(req, res) {
     const b = Buffer.concat(chunks);
     fs.writeFileSync(file, b);
     fs.writeFileSync(meta, JSON.stringify({ type }));
-    res.set('Content-Type', type).set('Cache-Control', 'public,max-age=86400').send(b);
+    res.set('Content-Type', type).set('Cache-Control', 'public,max-age=31536000,immutable').send(b);
   } catch {
     res.redirect('/brand/placeholder.svg');
   }

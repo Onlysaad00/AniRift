@@ -100,9 +100,15 @@ export function parseHome(html) {
         img.attr('src') ||
         other?.poster ||
         '';
-      const description = clean(c.find('.synopsis').text()),
-        rating = clean(c.find('.rating').text()),
+      const description =
+          clean(c.find('.synopsis,.desc,.description').first().text()) ||
+          clean(c.find('p').first().text()),
         aired = clean(c.find('.date').text());
+      let rating = clean(c.find('.rating,.score').first().text());
+      if (!parseFloat(rating)) {
+        const m = c.text().match(/\b(10\.\d{2}|[0-9]\.\d{2})\b/);
+        rating = m ? m[1] : rating;
+      }
       if (other)
         return {
           ...other,
