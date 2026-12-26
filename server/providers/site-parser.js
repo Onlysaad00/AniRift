@@ -67,29 +67,82 @@ export function parseHome(html) {
     ...Object.values(top).flat(),
     ...sections.flatMap((x) => x.items),
   ]);
-  const spotlight = $('#hotest .swiper-slide')
-    .map((i, el) => {
+  let slideScope = null;
+  for (const sel of [
+    '#hotest .swiper-slide',
+    '#spotlight .swiper-slide',
+    '.spotlight .swiper-slide',
+    '#hero .swiper-slide',
+  ]) {
+    const found = $(sel);
+    if (found.length) {
+      slideScope = found;
+      break;
+    }
+  }
+  const parsedSpotlight = (slideScope ? slideScope.toArray() : [])
+    .map((el) => {
       const c = $(el),
         slug = c
-          .find('.actions a')
+          .find('.actions a[href*="/watch/"], a[href*="/watch/"]')
+          .first()
           .attr('href')
           ?.match(/\/watch\/([^/]+)/)?.[1];
+      if (!slug) return null;
       const other = all.find((x) => x.slug === slug);
-      if (!other) return null;
+      const img = c.find('img').first();
+      const background =
+        c
+          .find('.image div')
+          .attr('style')
+          ?.match(/url\(['"]?([^'"\)]+)/)?.[1] ||
+        img.attr('data-src') ||
+        img.attr('src') ||
+        other?.poster ||
+        '';
+      const description = clean(c.find('.synopsis').text()),
+        rating = clean(c.find('.rating').text()),
+        aired = clean(c.find('.date').text());
+      if (other)
+        return {
+          ...other,
+          title: clean(c.find('.title').text()) || other.title,
+          description,
+          background,
+          rating,
+          aired,
+        };
+      // The featured title is not in today's card lists; keep the slide's own
+      // metadata instead of dropping it back to a stale snapshot title.
+      const title = clean(c.find('.title').text()) || clean(img.attr('alt'));
+      if (!title) return null;
       return {
-        ...other,
-        title: clean(c.find('.title').text()),
-        description: clean(c.find('.synopsis').text()),
-        background:
-          c
-            .find('.image div')
-            .attr('style')
-            ?.match(/url\(['"]?([^'"\)]+)/)?.[1] || other.poster,
-        rating: clean(c.find('.rating').text()),
-        aired: clean(c.find('.date').text()),
+        id: slug,
+        slug,
+        title,
+        alternative: '',
+        poster: background,
+        background,
+        description,
+        sub: 0,
+        dub: 0,
+        total: null,
+        type: 'TV',
+        score: parseFloat(rating) || null,
+        genres: [],
+        episode: null,
+        rating,
+        aired,
       };
     })
-    .get();
+    .filter(Boolean);
+  // If the upstream carousel markup is not recognized, rotate today's top
+  // titles as the spotlight so the hero still refreshes with the catalog.
+  const spotlight = parsedSpotlight.length
+    ? parsedSpotlight
+    : unique(top.day)
+        .slice(0, 9)
+        .map((a) => ({ ...a, background: a.poster }));
   const genres = $('#menu a[href^="/genre/"]')
     .map((i, el) => ({ slug: $(el).attr('href').split('/').pop(), name: clean($(el).text()) }))
     .get();

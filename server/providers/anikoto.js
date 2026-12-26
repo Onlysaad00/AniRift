@@ -55,12 +55,8 @@ export async function home() {
         return { ...a, ...(row ? JSON.parse(row.data) : {}), background: a.background };
       }),
     );
-    // Editorial spotlight order, with all titles retained from the upstream carousel.
-    merged.sort(
-      (a, b) =>
-        (a.slug.includes('solo-leveling-season-2') ? -1 : 0) -
-        (b.slug.includes('solo-leveling-season-2') ? -1 : 0),
-    );
+    // Keep the upstream carousel order so the spotlight rotates with the
+    // provider's current featured titles instead of a pinned older pick.
     result.spotlight = merged;
     await rememberAnime([
       ...result.latest,
@@ -78,11 +74,22 @@ export async function home() {
     .then((result) => {
       // The provider sometimes returns a home page without a featured carousel.
       // Apply the fallback after reading the cache as well as after a fresh fetch.
+      // Prefer the provider's own carousel; if it could not be parsed, derive
+      // the spotlight from today's freshest lists so it keeps rotating. The
+      // bundled snapshot is only a last resort when nothing fresh parsed.
+      const freshPool = [
+        ...(result.top?.day || []),
+        ...(result.latest || []),
+        ...(result.upcoming || []),
+      ];
+      const derived = [...new Map(freshPool.map((a) => [a.id, a])).values()].slice(0, 9);
       const spotlight = result.spotlight?.length
         ? result.spotlight
-        : seed.spotlight.length
-          ? seed.spotlight
-          : (result.latest || []).slice(0, 9);
+        : derived.length
+          ? derived
+          : seed.spotlight.length
+            ? seed.spotlight
+            : (result.latest || []).slice(0, 9);
       const trending =
         result.trending?.length || result.top?.day?.length
           ? result.trending?.length
