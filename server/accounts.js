@@ -6,7 +6,44 @@ import { z } from 'zod';
 import { db } from './lib/database.js';
 import { safeUser, requireAuth, createSession, sha256, rateLimit } from './lib/security.js';
 export const accounts = asyncRouter(Router());
-const authLimiter = rateLimit(25, 15 * 60000);
+const authLimiter = rateLimit(25, 15 * 60000, { group: true, keyBy: 'ip' });
+// Auth responses carry tokens, profiles and one-time recovery keys — never
+// let a proxy or browser cache them.
+accounts.use((req, res, next) => {
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+// Per-account login lockout. The per-IP limiter above cannot see a
+// distributed credential-stuffing run that rotates IPs; locking the targeted
+// account for 15 minutes after 5 failures can. Reset on success.
+const loginFails = new Map();
+const LOGIN_MAX_FAILS = 5;
+const LOGIN_LOCK_MS = 15 * 60000;
+function loginLocked(key) {
+  const record = loginFails.get(key);
+  if (record?.lockUntil > Date.now()) return true;
+  if (record?.lockUntil) loginFails.delete(key);
+  return false;
+}
+function recordLoginFail(key) {
+  const now = Date.now();
+  const record = loginFails.get(key) || { count: 0, lockUntil: 0 };
+  if (record.lockUntil && now > record.lockUntil) {
+    record.count = 0;
+    record.lockUntil = 0;
+  }
+  record.count += 1;
+  if (record.count >= LOGIN_MAX_FAILS) {
+    record.lockUntil = now + LOGIN_LOCK_MS;
+    record.count = 0;
+  }
+  loginFails.set(key, record);
+  if (loginFails.size > 5000)
+    for (const [k, v] of loginFails) if (!v.lockUntil || v.lockUntil < now) loginFails.delete(k);
+}
+// Compared against when the account does not exist, so sign-in latency
+// does not reveal whether an email/username is registered.
+const DUMMY_PASSWORD_HASH = '$2b$12$qY3kHx2qcNedQAw6jadwVOBNL3d2iEFEB2RNhM839sqtzkrQ8DYGq';
 const credentials = z.object({
   email: z.string().trim().email().max(160),
   password: z.string().min(8, 'Use at least 8 characters.').max(128),
@@ -47,7 +84,7 @@ accounts.post('/google', authLimiter, async (req, res, next) => {
     let user = await db.prepare('SELECT * FROM users WHERE google_sub=?').get(profile.sub);
     if (!user) {
       user = await db.prepare('SELECT * FROM users WHERE email=?').get(email);
-      if (user)
+      if (user && !user.google_sub)
         await db.prepare('UPDATE users SET google_sub=? WHERE id=?').run(profile.sub, user.id);
     }
     if (!user) {
@@ -121,11 +158,23 @@ accounts.post('/login', authLimiter, async (req, res, next) => {
     const data = z
       .object({ email: z.string().trim().min(1).max(160), password: z.string().min(1).max(128) })
       .parse(req.body);
+    const key = data.email.trim().toLowerCase();
+    if (loginLocked(key))
+      return res.status(429).json({
+        error:
+          'Too many failed sign-in attempts for this account. Please try again in a few minutes.',
+      });
     const user = await db
       .prepare('SELECT * FROM users WHERE email=? OR username=?')
       .get(data.email, data.email);
-    if (!user || !(await bcrypt.compare(data.password, user.password)))
+    // Always run bcrypt (dummy hash when the account is missing) so the
+    // response time does not reveal whether the account exists.
+    const ok = await bcrypt.compare(data.password, user?.password || DUMMY_PASSWORD_HASH);
+    if (!user || !ok) {
+      recordLoginFail(key);
       return res.status(401).json({ error: 'Your email, username, or password is incorrect.' });
+    }
+    loginFails.delete(key);
     await createSession(req, res, user);
     res.json({ user: safeUser(user) });
   } catch (e) {

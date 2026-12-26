@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { db, rememberAnime } from './lib/database.js';
-import { identify, sameOrigin, rateLimit } from './lib/security.js';
+import { identify, sameOrigin, rateLimit, securityHeaders } from './lib/security.js';
 import { localize, imageRoute } from './lib/images.js';
 import { cached, fetchRemote } from './lib/cache.js';
 import * as anikoto from './providers/anikoto.js';
@@ -21,22 +21,28 @@ app.disable('x-powered-by');
 app.set('query parser', 'simple');
 app.use(
   compression({
-    filter: (req, res) => (req.path.endsWith('/events') ? false : compression.filter(req, res)),
+    // Never compress auth responses (avoid compression-oracle tricks on
+    // tokens/recovery keys) or long-lived event streams.
+    filter: (req, res) =>
+      req.path.endsWith('/events') || req.path.startsWith('/api/auth')
+        ? false
+        : compression.filter(req, res),
   }),
 );
 app.use(express.json({ limit: '2mb' }));
 app.use(cookieParser());
-app.use((req, res, next) => {
-  res
-    .set('X-Content-Type-Options', 'nosniff')
-    .set('Referrer-Policy', 'strict-origin-when-cross-origin');
-  next();
-});
-app.use('/api', sameOrigin, asyncHandler(identify), rateLimit(300, 60000), (req, res, next) => {
-  const json = res.json.bind(res);
-  res.json = (value) => json(localize(value));
-  next();
-});
+app.use(securityHeaders);
+app.use(
+  '/api',
+  sameOrigin,
+  asyncHandler(identify),
+  rateLimit(300, 60000, { group: true, keyBy: 'ip' }),
+  (req, res, next) => {
+    const json = res.json.bind(res);
+    res.json = (value) => json(localize(value));
+    next();
+  },
+);
 app.use('/api/auth', accounts);
 app.use('/api/community', community);
 app.use('/api/rooms', rooms);
@@ -218,7 +224,11 @@ app.get(
           checkedAt: new Date().toISOString(),
         };
       } catch (e) {
-        return { available: false, message: e.message, checkedAt: new Date().toISOString() };
+        return {
+          available: false,
+          message: 'Catalog connectivity check failed.',
+          checkedAt: new Date().toISOString(),
+        };
       }
     });
     return {

@@ -3,10 +3,12 @@ import { Router } from 'express';
 import crypto from 'node:crypto';
 import { z } from 'zod';
 import { db } from './lib/database.js';
-import { requireAuth } from './lib/security.js';
+import { requireAuth, rateLimit } from './lib/security.js';
 import { series } from './providers/anikoto.js';
 import { roomStatus } from './lib/room-status.js';
 export const rooms = asyncRouter(Router());
+const createRoomLimiter = rateLimit(5, 60000);
+const roomChatLimiter = rateLimit(12, 60000);
 
 const roomSelect = `SELECT r.*,u.username AS host,l.room_id AS lifecycle_id,l.scheduled_at,l.started_at,l.ended_at,
   (SELECT COUNT(*) FROM room_members m WHERE m.room_id=r.id AND m.seen>?) AS viewers
@@ -27,7 +29,7 @@ rooms.get('/', async (req, res) => {
     .all(now - 90000, now - 86400000, now);
   res.json({ items: rows.map(formatRoom) });
 });
-rooms.post('/', requireAuth, async (req, res, next) => {
+rooms.post('/', requireAuth, createRoomLimiter, async (req, res, next) => {
   try {
     const data = z
       .object({
@@ -83,15 +85,25 @@ rooms.post('/', requireAuth, async (req, res, next) => {
 rooms.get('/:id', async (req, res) => {
   const room = await getRoom(req.params.id);
   if (!room) return res.status(404).json({ error: 'This watch room has ended or does not exist.' });
+  // Private rooms: anyone with the link can see the room and join it, but
+  // the chat itself is members-only (the host is a member from creation).
+  const isMember =
+    !room.private ||
+    (!!req.user &&
+      !!(await db
+        .prepare('SELECT 1 FROM room_members WHERE room_id=? AND user_id=?')
+        .get(room.id, req.user.id)));
   res.json({
     room,
-    messages: (
-      await db
-        .prepare(
-          'SELECT m.*,u.username,u.avatar FROM room_messages m JOIN users u ON m.user_id=u.id WHERE room_id=? ORDER BY m.id DESC LIMIT 80',
-        )
-        .all(room.id)
-    ).reverse(),
+    messages: isMember
+      ? (
+          await db
+            .prepare(
+              'SELECT m.*,u.username,u.avatar FROM room_messages m JOIN users u ON m.user_id=u.id WHERE room_id=? ORDER BY m.id DESC LIMIT 80',
+            )
+            .all(room.id)
+        ).reverse()
+      : [],
   });
 });
 rooms.post('/:id/join', requireAuth, async (req, res) => {
@@ -159,7 +171,7 @@ rooms.patch('/:id', requireAuth, async (req, res, next) => {
     next(e);
   }
 });
-rooms.post('/:id/messages', requireAuth, async (req, res, next) => {
+rooms.post('/:id/messages', requireAuth, roomChatLimiter, async (req, res, next) => {
   try {
     const room = await getRoom(req.params.id);
     if (!room || room.status === 'ended')

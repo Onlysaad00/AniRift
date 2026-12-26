@@ -123,6 +123,16 @@ Sign-up shows a private recovery key **once**. Save it. Forgotten-password recov
 
 This build uses recovery keys instead of pretending to send password-reset emails. **SMTP email delivery, AniList OAuth/import, and email verification are not implemented.** Google sign-in is available when configured (below).
 
+### Security hardening
+
+- **Response headers**: Content-Security-Policy (strict `script-src`/`object-src`, CDN-tolerant image/media sources), `nosniff`, same-origin framing, HSTS on HTTPS, and a restrictive `Permissions-Policy`. Set in both Express and `vercel.json` (keep the two CSPs in sync).
+- **Rate limiting**: per-IP global limit, a stricter per-IP auth limit, a per-account lockout after 5 failed sign-ins (15 minutes), and per-user limits on chat, comments, posts, room messages and contact/report submissions.
+- **Sessions**: 256-bit tokens stored only as SHA-256 hashes, `HttpOnly` + `Secure` + `SameSite` cookies, and every session revoked on password change or recovery.
+- **CSRF**: state-changing requests must come from the site's own `Origin` (or `Referer`).
+- **Timing safety**: sign-in always runs bcrypt (real hash, or a dummy for unknown accounts) so responses don't reveal which emails are registered.
+- **Image proxy**: allowlisted HTTPS hosts only, no redirect following, with size and timeout caps — no open SSRF surface.
+- `ANI_ALLOW_FRAMING=1` relaxes framing/CSP headers for trusted local preview panes only — never set it in production.
+
 ### Grant an administrator
 
 Create your own account in the app first. Then, with trusted access to the server:
