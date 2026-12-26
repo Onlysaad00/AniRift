@@ -51,8 +51,15 @@ export async function home() {
     if (!result.latest.length) throw new Error('Home catalog is temporarily unavailable.');
     const merged = await Promise.all(
       result.spotlight.map(async (a) => {
-        const row = await db.prepare('SELECT data FROM catalog WHERE id=?').get(a.id);
-        return { ...a, ...(row ? JSON.parse(row.data) : {}), background: a.background };
+        const row = await db
+          .prepare('SELECT data FROM catalog WHERE id=? OR slug=?')
+          .get(a.id, a.slug);
+        const known = row ? JSON.parse(row.data) : {};
+        return {
+          ...a,
+          ...known,
+          background: a.background || known.background || a.poster || '',
+        };
       }),
     );
     // Keep the upstream carousel order so the spotlight rotates with the
@@ -96,11 +103,26 @@ export async function home() {
             ? result.trending
             : result.top.day
           : seed.trending || seed.top?.day || [];
+      // List rails only render posters, titles, and badges; dropping
+      // synopses and backdrops from every non-spotlight list keeps the home
+      // payload light. The spotlight keeps full metadata for the hero.
+      const slim = (a) => {
+        if (!a || typeof a !== 'object') return a;
+        const { description, background, ...rest } = a;
+        return rest;
+      };
+      const slimList = (list) => (list || []).map(slim);
       return {
         ...result,
+        latest: slimList(result.latest),
+        upcoming: slimList(result.upcoming),
+        top: result.top
+          ? Object.fromEntries(Object.entries(result.top).map(([k, v]) => [k, slimList(v)]))
+          : result.top,
+        sections: (result.sections || []).map((s) => ({ ...s, items: slimList(s.items) })),
         spotlight,
-        trending,
-        popular: result.popular?.length ? result.popular : trending,
+        trending: slimList(trending),
+        popular: slimList(result.popular?.length ? result.popular : trending),
       };
     });
 }
