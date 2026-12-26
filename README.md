@@ -62,7 +62,7 @@ The Docker setup uses Node 22 and a named volume for persistent database/image-c
 - Working Anikoto episode embeds, SUB/DUB selection, episode search, Sub & Dub / Only Sub / Only Dub filtering, episode-range chips, previous/next, auto-next, supported auto-skip, structured intro/outro skip-time contributions, theater mode, dim lights, a live predicted next-episode countdown, and playback progress/resume.
 - A separate, server-side **AniWatch adapter** with title matching, episode/server lookup, HLS playback, subtitle tracks, and quality selection. It fails gracefully without breaking Anikoto.
 - Guest and account watchlists with five folders, JSON import/export, persistent history, profile avatars, preferences, and account-data export.
-- Real registration/sign-in, bcrypt password hashes, opaque HTTP-only sessions, password changes, and one-time account recovery keys.
+- Real registration/sign-in, bcrypt password hashes, opaque HTTP-only sessions, password changes, one-time account recovery keys, and optional Google sign-in (server-verified ID token, auto-linking by verified email).
 - New discussion board, posts, upvotes, comments, spoiler labels, author deletion, content reports, and an administrator inbox.
 - Public/unlisted Watch2Gether rooms, invites, two-user chat, episode/audio/provider synchronization, and supported playback seek/pause synchronization through polling and the player bridge.
 - Contact, anime requests, skip-time submissions, help, privacy, terms, copyright notices, service status, welcome, and not-found pages.
@@ -101,11 +101,27 @@ Do not bypass provider restrictions or distribute content without appropriate ri
 
 ## Accounts and administration
 
+### Google sign-in (optional)
+
+AniRift can offer "Continue with Google" in the sign-in dialog using Google Identity Services. It stays off (the button doesn't appear) until you configure a client ID:
+
+1. In [Google Cloud Console](https://console.cloud.google.com/apis/credentials), create an **OAuth 2.0 Client ID** for a _Web application_.
+2. Under **Authorized JavaScript origins**, add every origin you serve the site from — e.g. `http://localhost:3000` for local development and `https://your-project.vercel.app` in production.
+3. Set the client ID (no client secret is needed for this flow; the ID token is verified server-side on every sign-in):
+
+   ```env
+   GOOGLE_CLIENT_ID=xxxx.apps.googleusercontent.com
+   ```
+
+   locally in `.env`, and in the Vercel project's environment variables, then restart/redeploy.
+
+Signing in with Google creates an account on first use (username derived from your Google name, made unique automatically) or links to an existing account with the same verified email. Password sign-in and recovery keys keep working for those accounts; Google-created accounts get a random unusable password, so Google is their way back in.
+
 ### Recovery keys
 
 Sign-up shows a private recovery key **once**. Save it. Forgotten-password recovery requires the account email, that key, and a new password. A successful recovery rotates the key and invalidates prior sessions.
 
-This build uses recovery keys instead of pretending to send password-reset emails. **SMTP email delivery, Google OAuth, AniList OAuth/import, and email verification are not implemented.**
+This build uses recovery keys instead of pretending to send password-reset emails. **SMTP email delivery, AniList OAuth/import, and email verification are not implemented.** Google sign-in is available when configured (below).
 
 ### Grant an administrator
 

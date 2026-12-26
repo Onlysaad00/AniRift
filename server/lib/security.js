@@ -23,6 +23,7 @@ export const safeUser = (u) =>
         settings: JSON.parse(u.settings || '{}'),
         createdAt: u.created_at,
         isAdmin: u.role === 'admin',
+        google: !!u.google_sub,
       }
     : null;
 export async function createSession(req, res, user) {

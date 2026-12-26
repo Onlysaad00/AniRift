@@ -12,6 +12,76 @@ const credentials = z.object({
   password: z.string().min(8, 'Use at least 8 characters.').max(128),
 });
 accounts.get('/me', (req, res) => res.json({ user: safeUser(req.user) }));
+accounts.get('/config', (req, res) =>
+  res.json({ googleClientId: process.env.GOOGLE_CLIENT_ID || null }),
+);
+async function verifyGoogleToken(idToken, clientId) {
+  try {
+    const r = await fetch(
+      'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
+      { signal: AbortSignal.timeout(10000) },
+    );
+    if (!r.ok) return null;
+    const p = await r.json();
+    if (!p?.sub || p.aud !== clientId) return null;
+    if (!['https://accounts.google.com', 'accounts.google.com'].includes(p.iss)) return null;
+    if (!p.email || p.email_verified !== 'true') return null;
+    if (Number(p.exp || 0) * 1000 <= Date.now()) return null;
+    return p;
+  } catch {
+    return null;
+  }
+}
+accounts.post('/google', authLimiter, async (req, res, next) => {
+  try {
+    const clientId = process.env.GOOGLE_CLIENT_ID;
+    if (!clientId)
+      return res.status(503).json({ error: 'Google sign-in is not configured on this site yet.' });
+    const { idToken } = z.object({ idToken: z.string().trim().min(20).max(4096) }).parse(req.body);
+    const profile = await verifyGoogleToken(idToken, clientId);
+    if (!profile)
+      return res
+        .status(401)
+        .json({ error: 'We could not verify your Google sign-in. Please try again.' });
+    const email = String(profile.email).toLowerCase();
+    let user = await db.prepare('SELECT * FROM users WHERE google_sub=?').get(profile.sub);
+    if (!user) {
+      user = await db.prepare('SELECT * FROM users WHERE email=?').get(email);
+      if (user)
+        await db.prepare('UPDATE users SET google_sub=? WHERE id=?').run(profile.sub, user.id);
+    }
+    if (!user) {
+      const stem =
+        String(profile.name || '')
+          .toLowerCase()
+          .replace(/[^\p{L}\p{N}_ .-]/gu, ' ')
+          .trim()
+          .slice(0, 20) ||
+        email.split('@')[0].slice(0, 20) ||
+        'user';
+      let username = stem;
+      while (username.length < 3) username += 'x';
+      for (let n = 1; await db.prepare('SELECT id FROM users WHERE username=?').get(username); n++)
+        username = (stem + n).slice(0, 28);
+      const recovery = crypto
+        .randomBytes(12)
+        .toString('hex')
+        .match(/.{1,6}/g)
+        .join('-');
+      // Google accounts get a random, unusable password; Google sign-in is
+      // their way back in (the recovery key above is never shown for them).
+      const password = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 12);
+      const info = await db
+        .prepare('INSERT INTO users(username,email,password,recovery,google_sub) VALUES(?,?,?,?,?)')
+        .run(username, email, password, sha256(recovery), profile.sub);
+      user = await db.prepare('SELECT * FROM users WHERE id=?').get(info.lastInsertRowid);
+    }
+    await createSession(req, res, user);
+    res.json({ user: safeUser(user) });
+  } catch (e) {
+    next(e);
+  }
+});
 accounts.post('/register', authLimiter, async (req, res, next) => {
   try {
     const data = credentials
