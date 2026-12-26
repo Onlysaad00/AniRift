@@ -81,7 +81,7 @@ export function Spotlight({ items }) {
     const next = items[(index + 1) % items.length];
     const src = next && imgSrc(next.background || next.poster);
     if (!src || src === '/brand/placeholder.svg') return;
-    const im = new Image();
+    const im = new window.Image();
     im.src = src;
   }, [index, items]);
   const a = items[index] || items[0];
