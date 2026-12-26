@@ -21,12 +21,28 @@ export function ReportModal({ context, onClose, kind = 'report' }) {
     setBusy(true);
     setError('');
     const values = Object.fromEntries(new FormData(e.currentTarget));
+    let subject = values.reason,
+      message = values.message;
+    if (kind === 'skip-time') {
+      const parts = [];
+      if (values.introStart || values.introEnd)
+        parts.push(`Intro: ${values.introStart || '00:00'}–${values.introEnd || '?'}`);
+      if (values.outroStart || values.outroEnd)
+        parts.push(`Outro: ${values.outroStart || '00:00'}–${values.outroEnd || '?'}`);
+      if (!parts.length) {
+        setError('Add at least an intro or outro timestamp (mm:ss).');
+        setBusy(false);
+        return;
+      }
+      subject = 'Skip times';
+      message = parts.join('\n') + (message?.trim() ? `\nNotes: ${message.trim()}` : '');
+    }
     try {
       await send('/api/community/submissions', {
         kind,
         context,
-        subject: values.reason,
-        message: values.message,
+        subject,
+        message,
         email: user?.email || '',
       });
       toast(
@@ -52,35 +68,53 @@ export function ReportModal({ context, onClose, kind = 'report' }) {
           : 'Tell us what happened. Your report will be saved for the site administrator.'}
       </p>
       <form className="form-stack" onSubmit={submit}>
+        {kind === 'skip-time' ? (
+          <div className="skip-time-grid">
+            <label>
+              Intro begin
+              <input name="introStart" placeholder="00:00" maxLength={10} />
+            </label>
+            <label>
+              Intro end
+              <input name="introEnd" placeholder="01:30" maxLength={10} />
+            </label>
+            <label>
+              Outro begin
+              <input name="outroStart" placeholder="21:00" maxLength={10} />
+            </label>
+            <label>
+              Outro end
+              <input name="outroEnd" placeholder="22:30" maxLength={10} />
+            </label>
+          </div>
+        ) : (
+          <label>
+            What’s the issue?
+            <select name="reason">
+              {[
+                'Video unavailable',
+                'Playback or audio problem',
+                'Incorrect subtitles',
+                'Wrong episode',
+                'Community content',
+                'Other',
+              ].map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
-          {kind === 'skip-time' ? 'Contribution type' : 'What’s the issue?'}
-          <select name="reason">
-            {(kind === 'skip-time'
-              ? ['Intro and outro timestamps']
-              : [
-                  'Video unavailable',
-                  'Playback or audio problem',
-                  'Incorrect subtitles',
-                  'Wrong episode',
-                  'Community content',
-                  'Other',
-                ]
-            ).map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {kind === 'skip-time' ? 'Timestamps and notes' : 'Details'}
+          {kind === 'skip-time' ? 'Notes (optional)' : 'Details'}
           <textarea
-            required
-            minLength={5}
+            required={kind !== 'skip-time'}
+            minLength={kind === 'skip-time' ? 0 : 5}
             maxLength={6000}
-            rows={4}
+            rows={kind === 'skip-time' ? 2 : 4}
             name="message"
             placeholder={
               kind === 'skip-time'
-                ? 'Intro: 01:30–03:00\nOutro: 21:00–22:30'
+                ? 'Anything else about these timestamps…'
                 : 'A few details will help us investigate…'
             }
           />
