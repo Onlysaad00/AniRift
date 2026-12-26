@@ -9,7 +9,7 @@ import {
   Play,
   Globe2,
 } from 'lucide-react';
-import { api, slugify, useRemote } from '../lib';
+import { slugify, useRemote } from '../lib';
 import {
   SectionHeading,
   Loading,
@@ -55,8 +55,7 @@ export function SchedulePanel({ compact = false }) {
   const [date, setDate] = useState(() => localDate(new Date())),
     [now, setNow] = useState(() => new Date()),
     [offset, setOffset] = useState(0),
-    [expanded, setExpanded] = useState(!compact),
-    [counts, setCounts] = useState({});
+    [expanded, setExpanded] = useState(!compact);
   const tz = -new Date().getTimezoneOffset() / 60;
   useEffect(() => {
     const timer = setInterval(() => setNow(new Date()), 30000);
@@ -77,26 +76,12 @@ export function SchedulePanel({ compact = false }) {
       }),
     [offset],
   );
-  // Episode counts under each day, like the reference schedule. The server
-  // caches each day for five minutes, so this stays cheap after first load.
-  const daysKey = days.map((d) => d.date).join('|');
-  useEffect(() => {
-    let live = true;
-    Promise.allSettled(daysKey.split('|').map((d) => api(`/api/schedule?date=${d}&tz=${tz}`))).then(
-      (results) => {
-        if (!live) return;
-        const next = {};
-        results.forEach((r, i) => {
-          if (r.status === 'fulfilled') next[daysKey.split('|')[i]] = r.value?.items?.length || 0;
-        });
-        setCounts(next);
-      },
-    );
-    return () => {
-      live = false;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [daysKey]);
+  // Episode counts under each day, like the reference schedule. One batched
+  // request covers the visible week; the server caches each day separately.
+  const { data: countsData } = useRemote(
+    `/api/schedule/counts?tz=${tz}&dates=${days.map((d) => d.date).join(',')}`,
+  );
+  const counts = countsData?.counts || {};
   const items = data?.items || [];
   const selectedDay = days.find((d) => d.date === date);
   const selectedLabel = selectedDay

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import {
   SlidersHorizontal,
@@ -29,22 +29,6 @@ const labelSlug = (s) =>
     .map((x) => x.charAt(0).toUpperCase() + x.slice(1))
     .join(' ');
 const currentYear = new Date().getFullYear();
-const Select = ({ label, name, values, value, onChange, empty = 'All' }) => (
-  <label className="filter-field">
-    <span>{label}</span>
-    <select name={name} value={value || ''} onChange={(e) => onChange(name, e.target.value)}>
-      <option value="">{empty}</option>
-      {values.map((x) => (
-        <option
-          key={typeof x === 'object' ? x.value : x}
-          value={typeof x === 'object' ? x.value : x}
-        >
-          {typeof x === 'object' ? x.label : x}
-        </option>
-      ))}
-    </select>
-  </label>
-);
 const ChipGroup = ({ label, name, values, value, onChange }) => {
   const selected = String(value || '')
     .split(',')
@@ -74,6 +58,64 @@ const ChipGroup = ({ label, name, values, value, onChange }) => {
           );
         })}
       </div>
+    </div>
+  );
+};
+const MenuSelect = ({ label, name, values, value, onChange, empty = 'All' }) => {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e) => {
+      if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+    };
+    const onKey = (e) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+  const options = [
+    { value: '', label: empty },
+    ...values.map((x) => (typeof x === 'object' ? x : { value: x, label: x })),
+  ];
+  const current = options.find((o) => String(o.value) === String(value || '')) || options[0];
+  return (
+    <div className="filter-field menu-select" ref={ref}>
+      <span>{label}</span>
+      <button
+        type="button"
+        className={`menu-select-btn${open ? ' open' : ''}`}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+      >
+        {current.label}
+        <ChevronDown size={14} />
+      </button>
+      {open && (
+        <div className="menu-select-list" role="listbox" aria-label={label}>
+          {options.map((o) => (
+            <button
+              type="button"
+              key={o.value || '__all'}
+              role="option"
+              aria-selected={String(o.value) === String(value || '')}
+              className={String(o.value) === String(value || '') ? 'active' : ''}
+              onClick={() => {
+                onChange(name, o.value);
+                setOpen(false);
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };
@@ -221,7 +263,7 @@ export default function Catalog() {
               value={draft.status}
               onChange={change}
             />
-            <Select
+            <MenuSelect
               label="Year"
               name="year"
               values={Array.from({ length: currentYear - 1979 }, (_, i) => String(currentYear - i))}
@@ -248,7 +290,7 @@ export default function Catalog() {
               value={draft.language}
               onChange={change}
             />
-            <Select
+            <MenuSelect
               label="Sort by"
               name="sort"
               empty="Default"

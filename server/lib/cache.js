@@ -3,7 +3,11 @@ const pending = new Map();
 export async function cached(key, ttl, loader, { stale = true } = {}) {
   const row = await db.prepare('SELECT * FROM cache WHERE key=?').get(key);
   if (row && row.expires > Date.now()) return JSON.parse(row.body);
-  if (pending.has(key)) return pending.get(key);
+  if (pending.has(key)) {
+    // A refresh is already running; serve the last good payload meanwhile.
+    if (stale && row) return JSON.parse(row.body);
+    return pending.get(key);
+  }
   const promise = (async () => {
     try {
       const data = await loader();
@@ -23,6 +27,13 @@ export async function cached(key, ttl, loader, { stale = true } = {}) {
     }
   })();
   pending.set(key, promise);
+  if (stale && row) {
+    // Stale-while-revalidate: expired entries are served instantly while the
+    // refresh completes in the background, instead of every visitor waiting
+    // on the upstream fetch after each TTL window.
+    promise.catch(() => {});
+    return JSON.parse(row.body);
+  }
   return promise;
 }
 const requests = [];
