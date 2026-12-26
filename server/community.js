@@ -2,8 +2,15 @@ import { asyncRouter } from './lib/async-routes.js';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from './lib/database.js';
-import { requireAuth, requireAdmin } from './lib/security.js';
+import { requireAuth, requireAdmin, rateLimit } from './lib/security.js';
 export const community = asyncRouter(Router());
+// Per-user write limits (the global /api limiter is per IP). These keep a
+// single account from flooding chat, posts, comments or the admin inbox.
+const chatLimiter = rateLimit(12, 60000);
+const postLimiter = rateLimit(6, 60000);
+const commentLimiter = rateLimit(20, 60000);
+const interactionLimiter = rateLimit(60, 60000);
+const submissionLimiter = rateLimit(6, 15 * 60000);
 community.get('/live', async (req, res) => {
   const items = await db
     .prepare(
@@ -13,7 +20,7 @@ community.get('/live', async (req, res) => {
     .all();
   res.json({ items: items.reverse() });
 });
-community.post('/live', requireAuth, async (req, res, next) => {
+community.post('/live', requireAuth, chatLimiter, async (req, res, next) => {
   try {
     const { body } = z.object({ body: z.string().trim().min(1).max(1000) }).parse(req.body);
     await db.prepare('INSERT INTO live_messages(user_id,body) VALUES(?,?)').run(req.user.id, body);
@@ -96,7 +103,7 @@ community.get('/posts', async (req, res) => {
     .all();
   res.json({ items, count, counts, page, totalPages: Math.ceil(count / 20), categories });
 });
-community.post('/posts', requireAuth, async (req, res, next) => {
+community.post('/posts', requireAuth, postLimiter, async (req, res, next) => {
   try {
     const data = z
       .object({
@@ -148,7 +155,7 @@ community.get('/posts/:id', async (req, res) => {
   }
   res.json({ post });
 });
-community.post('/posts/:id/poll', requireAuth, async (req, res, next) => {
+community.post('/posts/:id/poll', requireAuth, interactionLimiter, async (req, res, next) => {
   try {
     const { option } = z.object({ option: z.number().int().min(0).max(5) }).parse(req.body);
     const exists = await db
@@ -165,7 +172,7 @@ community.post('/posts/:id/poll', requireAuth, async (req, res, next) => {
     next(e);
   }
 });
-community.post('/posts/:id/vote', requireAuth, async (req, res) => {
+community.post('/posts/:id/vote', requireAuth, interactionLimiter, async (req, res) => {
   if (!(await db.prepare('SELECT 1 FROM posts WHERE id=?').get(req.params.id)))
     return res.status(404).json({ error: 'Discussion not found.' });
   const voted = await db
@@ -199,7 +206,7 @@ community.get('/comments', async (req, res) => {
     .all(context);
   res.json({ items });
 });
-community.post('/comments', requireAuth, async (req, res, next) => {
+community.post('/comments', requireAuth, commentLimiter, async (req, res, next) => {
   try {
     const data = z
       .object({
@@ -237,7 +244,7 @@ community.get('/ratings/:id', async (req, res) => {
     : null;
   res.json(r);
 });
-community.post('/ratings/:id', requireAuth, async (req, res, next) => {
+community.post('/ratings/:id', requireAuth, interactionLimiter, async (req, res, next) => {
   try {
     const { score } = z.object({ score: z.number().int().min(1).max(10) }).parse(req.body);
     await db
@@ -248,7 +255,7 @@ community.post('/ratings/:id', requireAuth, async (req, res, next) => {
     next(e);
   }
 });
-community.post('/submissions', async (req, res, next) => {
+community.post('/submissions', submissionLimiter, async (req, res, next) => {
   try {
     const data = z
       .object({

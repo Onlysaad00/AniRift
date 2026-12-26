@@ -51,9 +51,16 @@ export function requireAdmin(req, res, next) {
   next();
 }
 const buckets = new Map();
-export function rateLimit(max = 120, windowMs = 60000) {
+// Fixed-window limiter. Authenticated write endpoints are keyed per user
+// (default: user id when signed in, otherwise IP); shared buckets that must
+// stay per-IP regardless of route/user pass { group: true, keyBy: 'ip' }.
+export function rateLimit(max = 120, windowMs = 60000, opts = {}) {
+  const group = !!opts.group;
+  const byIp = opts.keyBy === 'ip';
   return (req, res, next) => {
-    const key = req.ip + req.baseUrl;
+    const who = byIp || !req.user?.id ? req.ip : 'u' + req.user.id;
+    const scope = group || !req.route ? '' : req.route.path;
+    const key = who + '|' + req.baseUrl + scope;
     let b = buckets.get(key);
     const now = Date.now();
     if (!b || now > b.until) b = { count: 0, until: now + windowMs };
@@ -72,7 +79,8 @@ export function rateLimit(max = 120, windowMs = 60000) {
 }
 export function sameOrigin(req, res, next) {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
-  const origin = req.get('Origin');
+  // Origin is sent by all modern browsers on POSTs; fall back to Referer.
+  const origin = req.get('Origin') || req.get('Referer');
   if (origin) {
     try {
       const allowed = new Set([req.get('host'), req.get('x-forwarded-host')]);
@@ -82,6 +90,45 @@ export function sameOrigin(req, res, next) {
     } catch {
       return res.status(403).json({ error: 'Invalid request origin.' });
     }
+  }
+  next();
+}
+
+// Content-Security-Policy for the app shell. script-src/object-src stay
+// strict (the XSS-relevant directives); img/media/connect/frame allow
+// https: because artwork, HLS segments and player embeds live on rotating
+// third-party CDN hosts. Mirrored in vercel.json for CDN-served pages —
+// keep the two in sync.
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' https://accounts.google.com https://www.gstatic.com",
+  "style-src 'self' 'unsafe-inline' https://accounts.google.com https://fonts.googleapis.com",
+  "font-src 'self' data: https://accounts.google.com https://fonts.gstatic.com",
+  "img-src 'self' data: blob: https:",
+  "media-src 'self' blob: https:",
+  "connect-src 'self' https: wss:",
+  'frame-src https:',
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join('; ');
+// ANI_ALLOW_FRAMING=1 relaxes framing/CSP headers for trusted local preview
+// panes that embed the app in an iframe. Never set it in production.
+export function securityHeaders(req, res, next) {
+  const embedOk = process.env.ANI_ALLOW_FRAMING === '1';
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  if (!embedOk) res.set('X-Frame-Options', 'SAMEORIGIN');
+  if (!embedOk && (process.env.NODE_ENV === 'production' || process.env.VERCEL)) {
+    res.set(
+      'Content-Security-Policy',
+      CONTENT_SECURITY_POLICY + "; frame-ancestors 'self'; upgrade-insecure-requests",
+    );
+    if (req.secure || process.env.VERCEL)
+      res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   }
   next();
 }
